@@ -144,7 +144,9 @@ def napravi_redove(uparene, utakmice, igraci, logovi, liga, povr):
                     parovi.append((linija, iv / (iv + im)))
         mu_trz = trzisno_ocekivanje(proj, parovi)
         proj_trz = None
+        neslaganje = None
         if mu_trz is not None:
+            neslaganje = (proj["mu"] - mu_trz) / max(mu_trz, P.NESLAGANJE_MIN_OSNOVA)
             odnos = proj["var"] / proj["mu"] if proj["raspodela"] == "nb" and proj["mu"] > 0 else None
             proj_trz = dict(proj, mu=mu_trz, var=(mu_trz * odnos if odnos else proj["var"]))
 
@@ -187,6 +189,8 @@ def napravi_redove(uparene, utakmice, igraci, logovi, liga, povr):
                         odbijeno.append("malo_utakmica")
                     if proj_trz is None:
                         odbijeno.append("nema_trzista")
+                    elif abs(neslaganje) > P.MAX_NESLAGANJE:
+                        odbijeno.append("neslaganje")
                     if not odbijeno:
                         preporuka = strana
 
@@ -199,6 +203,7 @@ def napravi_redove(uparene, utakmice, igraci, logovi, liga, povr):
                           "vise": round(pv, 4), "manje": round(pm, 4), "tacno": round(pt, 4),
                           **_info(proj, igraci)},
                 "trziste_mu": round(mu_trz, 2) if mu_trz is not None else None,
+                "neslaganje": round(neslaganje, 3) if neslaganje is not None else None,
                 "trziste_vise": round(tv, 4) if tv is not None else None,
                 "trziste_p": {"vise": round(tv, 4), "manje": round(tm, 4), "tacno": round(tt, 4)} if tv is not None else None,
                 "fer_vise": round(fer_vise, 4) if fer_vise is not None else None,

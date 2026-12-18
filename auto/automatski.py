@@ -163,6 +163,9 @@ def plist():
     <string>{PYTHON}</string><string>{os.path.abspath(__file__)}</string>
   </array>
   <key>WorkingDirectory</key><string>{KLADZA}</string>
+  <!-- bez ovoga macOS "prigušuje" pozadinske zadatke: pauze između zahteva se razvuku ~8x -->
+  <key>ProcessType</key><string>Interactive</string>
+  <key>LowPriorityIO</key><false/>
   <key>StartCalendarInterval</key>
   <array>{termini}
   </array>

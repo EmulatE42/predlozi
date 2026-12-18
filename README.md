@@ -136,6 +136,9 @@ sudo sh auto/ukloni.sh          # isključi sve
 - **Kvote za igrače se pojavljuju kasno**, obično na dan utakmice. Kad ih nema, tab *Projekcije* daje fer linije modela.
 - **Soccer**: parser je napisan po Merkurovom formatu (ista platforma), ali još nije proveren na pravoj
   EL ponudi. Proveri čip „Soccer” kad postave kvote za igrače.
+- **Neslaganje sa tržištem:** kad se očekivanje modela i kladionica razlikuje više od `MAX_NESLAGANJE` (25%),
+  granica nije predlog (u detaljima piše zašto). Model je u proseku ~12% ispod tržišta (18.12.2026, sve tri
+  kladionice), pa su predlozi skoro svi MANJE; da li je to prednost ili greška pokazaće arhiva (`--kvote`).
 - Model zna za povrede saigrača samo iz Dunkest liste (treba `FANTASY_TOKEN`) i iz propuštenih utakmica.
   Ne zna za odluke trenera u poslednjem trenutku, pa velika razlika „model / tržište” često znači da tržište zna nešto što model ne zna.
 - Prvo pokretanje skida i prošlu sezonu (~400 box score-ova, desetak minuta). Keš je u `podaci/box_E2025/`.

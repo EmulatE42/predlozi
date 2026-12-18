@@ -90,13 +90,16 @@ def prikupi(ime, base, log=print):
         Z.pauza()
         lista = s.get(f"{base}/restapi/offer/sr/sport/{sport}/mob?{PARAMS}", timeout=30).json()
         mecevi = [m for m in lista.get("esMatches") or [] if _je_evroliga(m.get("leagueName"))]
-        for m in mecevi:
+
+        def detalj(m):
             Z.pauza()
             try:
-                detalj = s.get(f"{base}/restapi/offer/sr/match/{m['id']}?{PARAMS}", timeout=30).json()
+                return s.get(f"{base}/restapi/offer/sr/match/{m['id']}?{PARAMS}", timeout=30).json()
             except Exception:  # noqa
-                detalj = m
-            out.extend(_parsiraj_mec(ime, detalj, tipovi, sport))
+                return m       # lista ima deo kvota, bolje išta nego ništa
+
+        for d in Z.paralelno(detalj, mecevi):
+            out.extend(_parsiraj_mec(ime, d, tipovi, sport))
     return out
 
 

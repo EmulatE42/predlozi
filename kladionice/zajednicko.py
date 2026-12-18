@@ -46,6 +46,16 @@ def pauza():
     time.sleep(P.PAUZA_IZMEDJU_ZAHTEVA)
 
 
+def paralelno(funkcija, stavke, radnika=None):
+    """Pozove funkciju za svaku stavku u nekoliko niti odjednom (rezultati u istom redu kao stavke)."""
+    from concurrent.futures import ThreadPoolExecutor
+    stavke = list(stavke)
+    if not stavke:
+        return []
+    with ThreadPoolExecutor(max_workers=min(radnika or P.ISTOVREMENIH_ZAHTEVA, len(stavke))) as ex:
+        return list(ex.map(funkcija, stavke))
+
+
 def bez_kvacica(s):
     s = unicodedata.normalize("NFKD", s or "")
     s = "".join(c for c in s if not unicodedata.combining(c))

@@ -47,12 +47,15 @@ def balkanbet(log=print):
         if "data" not in d:
             raise RuntimeError(f"neočekivan odgovor: {str(d)[:200]}")
         dogadjaji = [e for e in d["data"]["events"] if e.get("tournamentId") in el_turniri]
-        for e in dogadjaji:
+
+        def detalj(e):
             Z.pauza()
             try:
-                e = s.get(f"{API}/events/{e['id']}?{_q()}", timeout=30).json()["data"]
+                return s.get(f"{API}/events/{e['id']}?{_q()}", timeout=30).json()["data"]
             except Exception:  # noqa
-                pass
+                return e
+
+        for e in Z.paralelno(detalj, dogadjaji):
             m = re.match(r"^(.*?)\s*\((.*?)\)\s*$", e.get("name") or "")
             igrac, tim = (m.group(1), m.group(2)) if m else (e.get("name"), None)
             for mk in e.get("markets") or []:

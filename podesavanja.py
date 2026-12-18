@@ -82,14 +82,19 @@ SIRINA_RASPODELE = 1.4      # >1 = model je manje siguran (šira raspodela); pod
 # ------------------------------------------------------------------
 # Preporuke
 # ------------------------------------------------------------------
-TEZINA_MODELA = 0.6         # konačna verovatnoća = TEZINA_MODELA*model + (1-TEZINA_MODELA)*tržište
+TEZINA_MODELA = 0.3         # 18.12.2026 spušteno sa 0.6 (model ~12% ispod tržišta), proveriti sa --kvote; konačna verovatnoća = TEZINA_MODELA*model + (1-TEZINA_MODELA)*tržište
 MIN_EV = 0.04               # minimalna očekivana dobit (4%) da bi bilo preporuke
 MAX_KVOTA = 4.0             # preko ove kvote nema preporuke (previše nesigurno)
+MAX_NESLAGANJE = 0.25       # nema preporuke kad se očekivanje modela i tržišta razlikuje više od 25%
+                            # (tržište verovatno zna nešto: uloga, povreda, novi igrač); računa se
+                            # |model - tržište| / max(tržište, NESLAGANJE_MIN_OSNOVA)
+NESLAGANJE_MIN_OSNOVA = 3.0 # da male statistike (trojke, blokade) ne ispadaju zbog razlike od pola koša
 
 # ------------------------------------------------------------------
 # Mreža
 # ------------------------------------------------------------------
 PAUZA_IZMEDJU_ZAHTEVA = 0.25   # sekundi
+ISTOVREMENIH_ZAHTEVA = 4       # koliko igrača jedne kladionice se skida odjednom (Merkur, Soccer, Balkan Bet)
 TIMEOUT = 30
 
 # Statistike koje znamo da računamo (ključ -> opis)

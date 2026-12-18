@@ -95,6 +95,22 @@ Glavna mera je **log-skor** (manji je bolji): kažnjava i promašeno očekivanje
 Pristrasnost treba da bude oko 0, a kalibracija oko 0.20 u svakoj od 5 grupa.
 Napomena: u testu se zna ko je stvarno izostao, a u pravom radu to dolazi iz liste povreda.
 
+### Prilagođavanje na stvarnim kvotama (arhiva)
+
+Svako pokretanje pre utakmice upisuje u `podaci/arhiva_E2026.json` sve **glavne granice** (i svaku koja je bila predlog):
+prvi i poslednji snimak pre početka (kvote, verovatnoća modela, tržišta i konačna, EV), a posle utakmice ostvareni učinak.
+Što se češće pokreće pred utakmice, to su „poslednje” kvote bliže zatvaranju.
+
+```bash
+.venv/bin/python test_modela.py --kvote      # TEZINA_MODELA (log-loss) i MIN_EV (simulirani ROI) na arhivi
+```
+Ništa ne menja, samo ispisuje; upozorava kad je uzorak mali (ispod ~300 granica). Log-loss je pouzdaniji od ROI-a
+dok se ne skupi bar nekoliko stotina opklada. Odluku o promeni upiši ručno u `podesavanja.py`.
+
+Tab **Rezultati** prikazuje: profit kroz vreme, podelu po statistici i strani, kalibraciju (predlozi i sve glavne
+granice iz arhive) i **kretanje kvote** (CLV): kvota kad se predlog prvi put pojavio naspram kvote na istoj granici
+pred početak. Uračunati su i predlozi koji su kasnije nestali.
+
 ## Postavljanje na GitHub Pages
 
 1. Napravi novi repo (npr. `kladza`) i stavi sadržaj ovog foldera u njegov koren.
@@ -142,6 +158,7 @@ Stranica ne sme da sadrži GitHub token, pa ga čuva mali besplatni Worker:
 | `model.py` | projekcije i verovatnoće |
 | `analiza.py` | spaja kvote, model i tržište u redove i preporuke |
 | `pracenje.py` | istorija predloga i ishodi |
+| `arhiva.py` | arhiva svih glavnih granica sa ishodom, kalibracija i kretanje kvote (CLV) |
 | `test_modela.py` | test modela na prošlim kolima, ablacija i podešavanje parametara |
 | `web/` | stranica (HTML/CSS/JS), `config.js` za URL Worker-a |
 | `worker/worker.js` | Cloudflare Worker za dugme „Osveži” |

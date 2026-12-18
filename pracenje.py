@@ -54,7 +54,8 @@ def azuriraj(pr, redovi, utakmice, logovi, sada=None):
         naj = r["najbolja_vise"] if strana == "VIŠE" else r["najbolja_manje"]
         k = f"{r['game']}|{r['pid']}|{r['stat']}|{r['linija']}|{strana}"
         trenutni.add(k)
-        st = pr.get(k, {"prvi_put": sada_iso})
+        st = pr.get(k, {"prvi_put": sada_iso, "kvota_prva": naj["kvota"]})
+        st.setdefault("kvota_prva", naj["kvota"])
         st.update({
             "game": r["game"], "pid": r["pid"], "igrac": r["igrac"], "tim": r["tim"], "opp": r["opp"],
             "utc": r["utc"], "stat": r["stat"], "linija": r["linija"], "strana": strana,
@@ -88,25 +89,52 @@ def azuriraj(pr, redovi, utakmice, logovi, sada=None):
     return pr
 
 
+def _profit(s):
+    return (s["kvota"] - 1) if s["rezultat"] == "W" else (-1.0 if s["rezultat"] == "L" else 0.0)
+
+
+def _grupa(lista):
+    w = sum(1 for s in lista if s["rezultat"] == "W")
+    l = sum(1 for s in lista if s["rezultat"] == "L")
+    p = sum(1 for s in lista if s["rezultat"] == "P")
+    profit = sum(_profit(s) for s in lista)
+    return {"n": len(lista), "w": w, "l": l, "p": p, "profit": round(profit, 2),
+            "roi": round(profit / (w + l), 4) if w + l else None}
+
+
+KORPE = [(0.0, 0.55), (0.55, 0.6), (0.6, 0.65), (0.65, 0.7), (0.7, 1.01)]
+
+
 def sazetak(pr):
     zavrseni = [s for s in pr.values() if s.get("rezultat") in ("W", "L", "P")]
-    w = sum(1 for s in zavrseni if s["rezultat"] == "W")
-    l = sum(1 for s in zavrseni if s["rezultat"] == "L")
-    profit = sum((s["kvota"] - 1) if s["rezultat"] == "W" else (-1 if s["rezultat"] == "L" else 0) for s in zavrseni)
-    ulozeno = w + l
+    uk = _grupa(zavrseni)
     po_stat = {}
     for s in zavrseni:
-        d = po_stat.setdefault(s["stat"], {"w": 0, "l": 0, "profit": 0.0})
-        if s["rezultat"] == "W":
-            d["w"] += 1
-            d["profit"] += s["kvota"] - 1
-        elif s["rezultat"] == "L":
-            d["l"] += 1
-            d["profit"] -= 1
+        po_stat.setdefault(s["stat"], []).append(s)
+    po_strani = {}
+    for s in zavrseni:
+        po_strani.setdefault(s["strana"], []).append(s)
+    # kalibracija: procena modela za odigranu stranu naspram stvarnog procenta pogodaka (bez povraćaja)
+    kal = []
+    for lo, hi in KORPE:
+        g = [s for s in zavrseni if s["rezultat"] in ("W", "L") and lo <= (s.get("verovatnoca") or 0) < hi]
+        kal.append({"od": lo, "do": min(hi, 1.0), "n": len(g),
+                    "procena": round(sum(s["verovatnoca"] for s in g) / len(g), 4) if g else None,
+                    "stvarno": round(sum(s["rezultat"] == "W" for s in g) / len(g), 4) if g else None})
+    # profit po danu utakmice (zbirno)
+    po_danu, zbir = [], 0.0
+    for dan in sorted({s["utc"][:10] for s in zavrseni}):
+        d = _grupa([s for s in zavrseni if s["utc"][:10] == dan])
+        zbir += d["profit"]
+        po_danu.append({"dan": dan, "w": d["w"], "l": d["l"], "p": d["p"], "profit": d["profit"],
+                        "ukupno": round(zbir, 2)})
     return {
-        "ukupno": len(zavrseni), "pogodaka": w, "promasaja": l,
-        "profit": round(profit, 2), "roi": round(profit / ulozeno, 4) if ulozeno else None,
+        "ukupno": len(zavrseni), "pogodaka": uk["w"], "promasaja": uk["l"],
+        "profit": uk["profit"], "roi": uk["roi"],
         "na_cekanju": sum(1 for s in pr.values() if not s.get("rezultat")),
-        "po_statistici": po_stat,
+        "po_statistici": {k: _grupa(v) for k, v in sorted(po_stat.items())},
+        "po_strani": {k: _grupa(v) for k, v in sorted(po_strani.items())},
+        "kalibracija": kal,
+        "po_danu": po_danu,
         "poslednji": sorted(pr.values(), key=lambda s: s["utc"], reverse=True)[:200],
     }

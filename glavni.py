@@ -11,7 +11,7 @@ Koraci:
     2. povrede (EuroLeague Fantasy, ako postoji FANTASY_TOKEN)
     3. kvote sa svih kladionica (paralelno)
     4. uparivanje imena -> model -> preporuke
-    5. praćenje rezultata ranijih preporuka
+    5. praćenje rezultata ranijih preporuka + arhiva glavnih granica (podaci/arhiva_SEZONA.json)
     6. _site/data.json + statični fajlovi iz web/
 """
 import argparse
@@ -28,6 +28,7 @@ import kladionice as K
 import model as M
 import podesavanja as P
 import povrede as POV
+import arhiva as AR
 import pracenje as PR
 from uparivanje import Uparivac
 
@@ -83,6 +84,10 @@ def main():
     PR.sacuvaj(pr)
     saz = PR.sazetak(pr)
     log(f"   do sada: {saz['pogodaka']}-{saz['promasaja']}, profit {saz['profit']:+.2f} j.")
+    arh = AR.azuriraj(AR.ucitaj(), redovi, utakmice, logovi)
+    AR.sacuvaj(arh)
+    saz_arh = AR.sazetak(arh)
+    log(f"   arhiva: {saz_arh['ukupno']} granica, {saz_arh['sa_ishodom']} sa ishodom.")
 
     log("6) Stranica...")
     if os.path.exists(SITE):
@@ -113,6 +118,7 @@ def main():
         "redovi": redovi,
         "projekcije": proj,
         "pracenje": saz,
+        "arhiva": saz_arh,
         "neupareni": U.neupareni,
     }
     with open(os.path.join(SITE, "data.json"), "w", encoding="utf-8") as f:

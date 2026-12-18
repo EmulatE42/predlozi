@@ -355,21 +355,137 @@
   }
 
 
+  const znak = (x, d = 2) => (x == null ? "–" : (x > 0 ? "+" : "") + x.toFixed(d));
+  const roiTxt = (x) => (x == null ? "–" : (x > 0 ? "+" : "") + (x * 100).toFixed(1) + "%");
+  const danTxt = (d) => { const [, m, dd] = d.split("-"); return `${+dd}.${+m}.`; };
+
+  // tabela grupa (po statistici / po strani)
+  function tabelaGrupa(naslov, kolona, grupe, naziv) {
+    const kljucevi = Object.keys(grupe || {});
+    if (!kljucevi.length) return "";
+    const telo = kljucevi.map((k) => { const g = grupe[k];
+      return `<tr><td>${naziv(k)}</td><td class="br">${g.n}</td><td class="br">${g.w} – ${g.l}${g.p ? ` <span class="mala">(${g.p} povr.)</span>` : ""}</td>
+        <td class="br ${g.profit >= 0 ? "W" : "L"}">${znak(g.profit)}</td><td class="br">${roiTxt(g.roi)}</td></tr>`; }).join("");
+    return `<div><h3 class="podnaslov">${naslov}</h3><div class="tabela-wrap"><table><thead><tr><th>${kolona}</th>
+      <th class="br">Završenih</th><th class="br">Pog. – prom.</th><th class="br">Profit</th><th class="br">ROI</th></tr></thead><tbody>${telo}</tbody></table></div></div>`;
+  }
+
+  // kalibracija: predlozi + sve glavne granice iz arhive
+  function tabelaKalibracije(kp, ka) {
+    const opseg = (k) => (k.od === 0 ? `ispod ${Math.round(k.do * 100)}%` : k.do >= 1 ? `${Math.round(k.od * 100)}% i više` : `${Math.round(k.od * 100)}–${Math.round(k.do * 100)}%`);
+    const cel = (k) => (k && k.n ? `<td class="br">${k.n}</td><td class="br">${pct(k.procena)}</td><td class="br"><b>${pct(k.stvarno)}</b></td>`
+      : `<td class="br mala">0</td><td class="br">–</td><td class="br">–</td>`);
+    const redovi = kp.map((k, i) => `<tr><td>${opseg(k)}</td>${cel(k)}${cel(ka && ka[i])}</tr>`).join("");
+    return `<div><h3 class="podnaslov">Kalibracija: da li procena odgovara stvarnosti</h3>
+      <div class="tabela-wrap"><table><thead><tr><th>Procena modela</th><th class="br">Predloga</th><th class="br">Procena</th><th class="br">Prošlo</th>
+      <th class="br">Glavnih granica</th><th class="br">Procena</th><th class="br">Prošlo</th></tr></thead><tbody>${redovi}</tbody></table></div>
+      <p class="mala">Levo su predlozi (procena za odigranu stranu), desno sve glavne granice iz arhive (procena za verovatniju stranu).
+      Ako model valja, „Prošlo" je blizu „Procene". Ako je stalno niže, model je previše samouveren. Povraćaji se ne računaju.</p></div>`;
+  }
+
+  // grafikon: zbirni profit po danima utakmica (jedna serija, nula kao osnova, pomeranje miša pokazuje dan)
+  function grafikonProfita(dani) {
+    if (!dani || !dani.length) return `<div class="prazno mala">Grafikon profita se pojavljuje posle prvih završenih predloga.</div>`;
+    const W = 720, H = 220, L = 46, R = 64, T = 14, B = 28;
+    const vr = dani.map((d) => d.ukupno);
+    let lo = Math.min(0, ...vr), hi = Math.max(0, ...vr);
+    if (hi - lo < 2) { hi += 1; lo -= 1; }
+    const korak = [0.5, 1, 2, 5, 10, 20, 50, 100].find((k) => (hi - lo) / k <= 5) || 200;
+    lo = Math.floor(lo / korak) * korak; hi = Math.ceil(hi / korak) * korak;
+    const x = (i) => (dani.length === 1 ? L + (W - L - R) / 2 : L + (i * (W - L - R)) / (dani.length - 1));
+    const y = (v) => T + ((hi - v) * (H - T - B)) / (hi - lo);
+    let mreza = "";
+    for (let v = lo; v <= hi + 1e-9; v += korak) {
+      mreza += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${Math.abs(v) < 1e-9 ? "g-nula" : "g-mreza"}"/>
+        <text x="${L - 6}" y="${y(v) + 4}" class="g-osa" text-anchor="end">${v > 0 ? "+" : ""}${+v.toFixed(1)}</text>`;
+    }
+    const iks = [0, Math.floor((dani.length - 1) / 2), dani.length - 1].filter((v, i, a) => a.indexOf(v) === i);
+    const xOznake = iks.map((i) => `<text x="${x(i)}" y="${H - 8}" class="g-osa" text-anchor="${dani.length === 1 ? "middle" : i === 0 ? "start" : i === dani.length - 1 ? "end" : "middle"}">${danTxt(dani[i].dan)}</text>`).join("");
+    const put = dani.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.ukupno).toFixed(1)}`).join(" ");
+    const zad = dani[dani.length - 1];
+    return `<div class="grafikon" data-dani='${esc(JSON.stringify(dani))}'>
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Zbirni profit po danima: sada ${znak(zad.ukupno)} jedinica">
+        ${mreza}${xOznake}
+        <path d="${put}" class="g-linija"/>
+        ${dani.length === 1 ? `<circle cx="${x(0)}" cy="${y(zad.ukupno)}" r="4" class="g-tacka"/>` : ""}
+        <text x="${x(dani.length - 1) + 8}" y="${y(zad.ukupno) + 4}" class="g-vrednost">${znak(zad.ukupno)} j.</text>
+        <line class="g-krst" y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
+        <circle class="g-tacka g-hover" r="5" cx="0" cy="0" visibility="hidden"/>
+        <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" class="g-zona"
+          data-l="${L}" data-r="${W - R}" data-lo="${lo}" data-hi="${hi}" data-t="${T}" data-b="${H - B}"/>
+      </svg><div class="g-tooltip" hidden></div></div>
+      <details class="mala"><summary>Tabela po danima</summary><div class="tabela-wrap uska"><table><thead><tr><th>Dan</th>
+        <th class="br">Pog. – prom.</th><th class="br">Profit dana</th><th class="br">Ukupno</th></tr></thead><tbody>
+        ${dani.map((d) => `<tr><td>${danTxt(d.dan)}</td><td class="br">${d.w} – ${d.l}</td><td class="br">${znak(d.profit)}</td><td class="br">${znak(d.ukupno)}</td></tr>`).join("")}
+      </tbody></table></div></details>`;
+  }
+
+  function vezaGrafikona() {
+    const g = $("#sadrzaj .grafikon");
+    if (!g) return;
+    const dani = JSON.parse(g.dataset.dani), svg = g.querySelector("svg"), zona = g.querySelector(".g-zona");
+    const krst = g.querySelector(".g-krst"), tacka = g.querySelector(".g-hover"), tip = g.querySelector(".g-tooltip");
+    const z = zona.dataset, Lx = +z.l, Rx = +z.r, lo = +z.lo, hi = +z.hi, T = +z.t, B = +z.b;
+    const xi = (i) => (dani.length === 1 ? (Lx + Rx) / 2 : Lx + (i * (Rx - Lx)) / (dani.length - 1));
+    const yv = (v) => T + ((hi - v) * (B - T)) / (hi - lo);
+    const skriti = () => { krst.setAttribute("visibility", "hidden"); tacka.setAttribute("visibility", "hidden"); tip.hidden = true; };
+    zona.addEventListener("pointermove", (e) => {
+      const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+      const sx = p.matrixTransform(svg.getScreenCTM().inverse()).x;
+      let i = 0, naj = Infinity;
+      dani.forEach((_, k) => { const d = Math.abs(xi(k) - sx); if (d < naj) { naj = d; i = k; } });
+      const d = dani[i], cx = xi(i), cy = yv(d.ukupno);
+      krst.setAttribute("x1", cx); krst.setAttribute("x2", cx); krst.setAttribute("visibility", "visible");
+      tacka.setAttribute("cx", cx); tacka.setAttribute("cy", cy); tacka.setAttribute("visibility", "visible");
+      tip.innerHTML = `<b>${danTxt(d.dan)}</b><br>${d.w} – ${d.l}${d.p ? ` (${d.p} povr.)` : ""} · dan ${znak(d.profit)}<br>ukupno <b>${znak(d.ukupno)} j.</b>`;
+      tip.hidden = false;
+      const r = g.getBoundingClientRect(), s = svg.getBoundingClientRect();
+      const px = s.left - r.left + (cx / svg.viewBox.baseVal.width) * s.width;
+      tip.style.left = Math.min(Math.max(px - tip.offsetWidth / 2, 0), r.width - tip.offsetWidth) + "px";
+    });
+    zona.addEventListener("pointerleave", skriti);
+  }
+
   function tRezultati() {
-    const s = D.pracenje;
+    const s = D.pracenje, a = D.arhiva || {}, c = a.clv || {};
+    const uvod = `<div class="sazetak">
+      <p>Ovde se vidi kako su prošli <b>predlozi</b>. Pamti se predlog iz poslednjeg pokretanja pre početka utakmice, sa tada najboljom kvotom.
+        Posle utakmice se iz zapisnika proverava da li je prošao. Ulog je uvek 1 jedinica (j.), pa je profit za pogodak kvota − 1, a za promašaj −1.
+        Ako je igrač ostvario tačno granicu, ulog se vraća. Ako nije igrao, opklada se poništava.</p>
+      <p>Pored predloga, program pamti i <b>sve glavne granice</b> (i one koje nisu predložene), sa ishodom. Na njima se proverava da li model
+        dobro procenjuje, a <code>python test_modela.py --kvote</code> na njima podešava težinu modela i prag dobiti.
+        Arhiva sada ima <b>${a.ukupno ?? 0}</b> granica, od toga <b>${a.sa_ishodom ?? 0}</b> glavnih sa ishodom.</p>
+      <dl class="kolone">
+        <dt>ROI</dt><dd>profit podeljen sa brojem uloga (bez povraćaja). Na malom uzorku je pretežno sreća: tek posle nekoliko stotina predloga nešto govori.</dd>
+        <dt>Kretanje kvote</dt><dd>kvota kad se predlog prvi put pojavio naspram kvote na istoj granici pred početak utakmice. Ako je kvota pred početak
+          bila niža (tržište otišlo na našu stranu), to je dobar znak, nezavisno od ishoda. To je najbrži pokazatelj da li model nalazi pravu vrednost.</dd>
+      </dl></div>`;
+    const clvTxt = c.n ? `<b class="${c.prosek >= 0 ? "W" : "L"}">${roiTxt(c.prosek)}</b><span class="mala">${c.n} predloga · bolja kod ${c.pozitivnih}, lošija kod ${c.negativnih}</span>`
+      : `<b>–</b><span class="mala">još nema predloga sa kvotom pred početak</span>`;
+    const pomer = (c.granica_povoljno || c.granica_nepovoljno)
+      ? `<span class="mala">granica pomerena: ${c.granica_povoljno} u našu korist, ${c.granica_nepovoljno} protiv</span>` : "";
     const kart = `<div class="kartice">
       <div class="kartica"><span>Završenih predloga</span><b>${s.ukupno}</b></div>
       <div class="kartica"><span>Pogođeno – promašeno</span><b>${s.pogodaka} – ${s.promasaja}</b></div>
-      <div class="kartica"><span>Profit (ulog 1 j.)</span><b class="${s.profit >= 0 ? "W" : "L"}">${s.profit >= 0 ? "+" : ""}${s.profit}</b></div>
-      <div class="kartica"><span>ROI</span><b>${s.roi == null ? "–" : (s.roi * 100).toFixed(1) + "%"}</b></div>
-      <div class="kartica"><span>Na čekanju</span><b>${s.na_cekanju}</b></div></div>`;
-    if (!s.poslednji.length) return kart + `<div class="prazno">Još nema praćenih predloga. Svaki predlog se pamti, pa se posle utakmice proverava da li je prošao.</div>`;
+      <div class="kartica"><span>Profit (ulog 1 j.)</span><b class="${s.profit >= 0 ? "W" : "L"}">${znak(s.profit)}</b></div>
+      <div class="kartica"><span>ROI</span><b>${roiTxt(s.roi)}</b></div>
+      <div class="kartica"><span>Na čekanju</span><b>${s.na_cekanju}</b></div>
+      <div class="kartica"><span>Kretanje kvote (prva → pred početak)</span>${clvTxt}${pomer}</div></div>`;
+    const grafikon = `<h3 class="podnaslov">Profit kroz vreme (zbirno, po danima utakmica)</h3>${grafikonProfita(s.po_danu)}`;
+    const podela = `<div class="dve-kolone">
+      ${tabelaGrupa("Po statistici", "Statistika", s.po_statistici, statNaziv) || ""}
+      ${tabelaGrupa("Po strani", "Strana", s.po_strani, (k) => `<span class="badge ${k}">${k}</span>`) || ""}</div>`;
+    const kal = s.kalibracija ? tabelaKalibracije(s.kalibracija, a.kalibracija) : "";
+    if (!s.poslednji.length) return uvod + kart + grafikon + kal + `<div class="prazno">Još nema praćenih predloga.</div>`;
+    const kv = (x) => (x.kvota_prva && Math.abs(x.kvota_prva - x.kvota) > 1e-9
+      ? `<span class="mala">${x.kvota_prva} →</span> ${x.kvota}` : `${x.kvota}`);
     const telo = s.poslednji.map((x) => `<tr><td>${esc(vreme(x.utc))}</td><td class="igrac"><b>${esc(ime(x.igrac))}</b><small>${esc(klub(x.tim))} – ${esc(klub(x.opp))}</small></td>
       <td>${esc(x.stat)} ${lin(x.linija)}</td><td><span class="badge ${x.strana}">${x.strana}</span></td>
-      <td class="br">${x.kvota} <span class="mala">${esc(knjiga(x.kladionica))}</span></td><td class="br">${evTxt(x.ev)}</td>
+      <td class="br">${kv(x)} <span class="mala">${esc(knjiga(x.kladionica))}</span></td><td class="br">${pct(x.verovatnoca)}</td><td class="br">${evTxt(x.ev)}</td>
       <td class="br">${x.ostvareno ?? "–"}</td><td class="${x.rezultat || ""}">${{ W: "✓ prošao", L: "✗ pao", P: "povraćaj", X: "nije igrao" }[x.rezultat] || "čeka"}</td></tr>`).join("");
-    return kart + `<div class="tabela-wrap"><table><thead><tr><th>Utakmica</th><th>Igrač</th><th>Granica</th><th>Strana</th><th class="br">Kvota</th>
-      <th class="br">EV</th><th class="br">Ostvareno</th><th>Ishod</th></tr></thead><tbody>${telo}</tbody></table></div>`;
+    return uvod + kart + grafikon + podela + kal + `<h3 class="podnaslov">Svi praćeni predlozi</h3><div class="tabela-wrap"><table><thead><tr><th>Utakmica</th><th>Igrač</th><th>Granica</th><th>Strana</th>
+      <th class="br" title="prva kvota → poslednja pred početak">Kvota</th><th class="br">Procena</th>
+      <th class="br">Očekivana dobit</th><th class="br">Ostvareno</th><th>Ishod</th></tr></thead><tbody>${telo}</tbody></table></div>`;
   }
 
   // ---------------- tiket ----------------
@@ -575,6 +691,7 @@
     $("#filteri").style.display = tab === "rezultati" || tab === "tiket" ? "none" : "";
     const html = { predlozi: tPredlozi, sve: tSve, projekcije: tProjekcije, rezultati: tRezultati, tiket: tTiket }[tab]();
     $("#sadrzaj").innerHTML = html;
+    if (tab === "rezultati") vezaGrafikona();
     $("#sadrzaj").querySelectorAll("tr.red").forEach((tr) => tr.addEventListener("click", () => {
       otvoren = otvoren === tr.dataset.k ? null : tr.dataset.k;
       prikazi();

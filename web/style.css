@@ -127,3 +127,21 @@ body { padding-bottom: 70px; }
 .sazetak .kolone { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 6px 0 10px; font-size: 13px; max-width: 900px; }
 .sazetak .kolone dt { font-weight: 600; }
 .sazetak .kolone dd { margin: 0; color: var(--siv); }
+
+/* ---------------- rezultati ---------------- */
+.podnaslov { margin: 20px 0 8px; font-size: 14px; }
+.kartica .mala { display: block; margin-top: 2px; }
+.dve-kolone { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.grafikon { position: relative; background: var(--panel); border: 1px solid var(--linija); border-radius: var(--radius); padding: 8px 6px 2px; }
+.grafikon svg { display: block; width: 100%; height: auto; max-height: 260px; }
+.g-mreza { stroke: var(--linija); stroke-width: 1; }
+.g-nula { stroke: var(--siv); stroke-width: 1; }
+.g-osa { fill: var(--siv); font-size: 11px; font-variant-numeric: tabular-nums; }
+.g-vrednost { fill: var(--tekst); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.g-linija { fill: none; stroke: var(--manje); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.g-tacka { fill: var(--manje); stroke: var(--panel); stroke-width: 2; }
+.g-krst { stroke: var(--siv); stroke-width: 1; }
+.g-zona { cursor: crosshair; }
+.g-tooltip { position: absolute; top: 6px; background: var(--panel); border: 1px solid var(--linija); border-radius: 8px;
+  padding: 6px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.15); pointer-events: none; white-space: nowrap; }
+.grafikon + details { margin: 6px 0 0; } .grafikon + details summary { cursor: pointer; }

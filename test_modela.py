@@ -5,6 +5,7 @@ model predviđa SAMO iz podataka pre te utakmice, pa se poredi sa stvarnim učin
     python test_modela.py              # osnovni izveštaj
     python test_modela.py --ablacija   # koliko pomaže svaki deo modela (isključuje jedan po jedan)
     python test_modela.py --podesi     # traži bolje vrednosti parametara (samo ispisuje, ne menja fajl)
+    python test_modela.py --kvote      # na arhivi stvarnih kvota i ishoda: TEZINA_MODELA i MIN_EV
 
 Šta gledati:
   log-skor     manji je bolji - glavna mera (kazni i promašeno očekivanje i pogrešnu širinu raspodele)
@@ -16,9 +17,11 @@ Napomena: igrači koji su stvarno izostali sa utakmice se ovde znaju unapred (u 
 iz liste povreda), pa je test za taj deo malo optimističniji od stvarnosti.
 """
 import argparse
+import math
 import statistics as st
 import sys
 
+import arhiva as AR
 import euroleague as EL
 import model as M
 import podesavanja as P
@@ -172,11 +175,102 @@ MREZA = [
 ]
 
 
+def kvote():
+    """
+    Proba na arhivi (podaci/arhiva_SEZONA.json): glavne granice sa poznatim ishodom, kvote iz
+    poslednjeg pokretanja pre početka utakmice. Ništa ne menja, samo ispisuje.
+    """
+    a = AR.ucitaj()
+    uzorak = []
+    for e in a["granice"].values():
+        z, iz = e.get("zadnje"), AR.ishod(e)
+        if not (e.get("glavna") and iz and z and z.get("trz")):
+            continue
+        uzorak.append((e, z, iz))
+    n = len(uzorak)
+    print(f"Arhiva: {len(a['granice'])} granica, {n} glavnih sa ishodom (igrač je igrao).")
+    if n == 0:
+        print("Još nema odigranih utakmica u arhivi - pokreći glavni.py pre utakmica, pa ponovo posle njih.")
+        return
+    if n < 300:
+        print(f"⚠️  Mali uzorak ({n}) - rezultati su samo orijentacioni; za odluku treba bar ~300-500 granica.\n")
+
+    def nll(w):
+        tot, k = 0.0, 0
+        for e, z, iz in uzorak:
+            if iz == "T":
+                continue
+            pv = w * z["mod"][0] + (1 - w) * z["trz"][0]
+            pm = w * z["mod"][1] + (1 - w) * z["trz"][1]
+            p = (pv if iz == "V" else pm) / max(pv + pm, 1e-9)
+            tot -= math.log(min(max(p, 1e-6), 1 - 1e-6))
+            k += 1
+        return tot / k if k else float("nan")
+
+    # samo kladionica: verovatnoća direktno iz kvota (bez marže)
+    fer_nll = [-math.log(min(max(z["fer"] if iz == "V" else 1 - z["fer"], 1e-6), 1 - 1e-6))
+               for e, z, iz in uzorak if iz != "T" and z.get("fer")]
+    print("1) TEZINA_MODELA - log-loss (manji je bolji) za VIŠE/MANJE na glavnim granicama:")
+    if fer_nll:
+        print(f"   samo kvote kladionice (bez marže):  {sum(fer_nll) / len(fer_nll):.4f}")
+    rez = []
+    for w in [x / 10 for x in range(11)]:
+        r = nll(w)
+        rez.append((r, w))
+        oznaka = "  <- trenutno" if abs(w - P.TEZINA_MODELA) < 1e-9 else ""
+        print(f"   TEZINA_MODELA = {w:.1f}:  {r:.4f}{oznaka}")
+    najw = min(rez)[1]
+    print(f"   najbolje: {najw:.1f}\n")
+
+    def simulacija(w, prag):
+        ulozeno, profit, pog = 0, 0.0, 0
+        for e, z, iz in uzorak:
+            fv = w * z["mod"][0] + (1 - w) * z["trz"][0]
+            fm = w * z["mod"][1] + (1 - w) * z["trz"][1]
+            ft = w * z["mod"][2] + (1 - w) * z["trz"][2]
+            kand = []
+            if z["kv"]:
+                kand.append((fv * z["kv"] + ft - 1, z["kv"], "V"))
+            if z["km"]:
+                kand.append((fm * z["km"] + ft - 1, z["km"], "M"))
+            if not kand:
+                continue
+            ev, kv, strana = max(kand)
+            if ev < prag or kv > P.MAX_KVOTA:
+                continue
+            ulozeno += 1
+            if iz == "T":
+                continue
+            if iz == strana:
+                profit += kv - 1
+                pog += 1
+            else:
+                profit -= 1
+        return ulozeno, pog, profit
+
+    print("2) MIN_EV - šta bi bilo da se igralo sve iznad praga (ulog 1, poslednja kvota pre početka;")
+    print("   ne gleda povrede i MIN_UTAKMICA, pa je uzorak nešto širi od pravih predloga):")
+    for w in sorted({P.TEZINA_MODELA, najw}):
+        print(f"   TEZINA_MODELA = {w:.1f}")
+        print(f"   {'MIN_EV':>8}{'opklada':>9}{'pogodaka':>10}{'profit':>9}{'ROI':>8}")
+        for prag in (0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.15):
+            u, pog, pr = simulacija(w, prag)
+            roi = f"{pr / u * 100:+.1f}%" if u else "–"
+            oznaka = "  <- trenutno" if abs(prag - P.MIN_EV) < 1e-9 and abs(w - P.TEZINA_MODELA) < 1e-9 else ""
+            print(f"   {prag * 100:>7.0f}%{u:>9}{pog:>10}{pr:>+9.2f}{roi:>8}{oznaka}")
+        print()
+    print("Napomena: profit na par stotina opklada je pretežno sreća (±1 jedinica po opkladi);")
+    print("log-loss u delu 1 je pouzdaniji pokazatelj od ROI-a dok se ne skupi veći uzorak.")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ablacija", action="store_true")
     ap.add_argument("--podesi", action="store_true")
+    ap.add_argument("--kvote", action="store_true", help="TEZINA_MODELA i MIN_EV na arhivi stvarnih kvota")
     a = ap.parse_args()
+    if a.kvote:
+        return kvote()
     podaci = ucitaj()
     rez, mg = oceni(podaci)
     izvestaj(rez, mg)

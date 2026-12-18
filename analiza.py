@@ -156,6 +156,10 @@ def napravi_redove(uparene, utakmice, igraci, logovi, liga, povr):
 
         for linija, knjige in linije.items():
             pv, pm, pt = M.verovatnoce(proj, linija)
+            # tržišna verovatnoća VIŠE direktno sa ove granice (bez marže), prosek kladionica sa obe strane
+            fer_ove = [(1 / b["par"][0]) / (1 / b["par"][0] + 1 / b["par"][1]) for b in knjige.values() if b["par"]]
+            fer_vise = sum(fer_ove) / len(fer_ove) if fer_ove else None
+            tm = tt = None
             if proj_trz:
                 tv, tm, tt = M.verovatnoce(proj_trz, linija)
                 w = P.TEZINA_MODELA
@@ -196,6 +200,8 @@ def napravi_redove(uparene, utakmice, igraci, logovi, liga, povr):
                           **_info(proj, igraci)},
                 "trziste_mu": round(mu_trz, 2) if mu_trz is not None else None,
                 "trziste_vise": round(tv, 4) if tv is not None else None,
+                "trziste_p": {"vise": round(tv, 4), "manje": round(tm, 4), "tacno": round(tt, 4)} if tv is not None else None,
+                "fer_vise": round(fer_vise, 4) if fer_vise is not None else None,
                 "konacno": {"vise": round(f_vise, 4), "manje": round(f_manje, 4)},
                 "najbolja_vise": {"kvota": naj_v[0], "kladionica": naj_v[1]} if naj_v[0] else None,
                 "najbolja_manje": {"kvota": naj_m[0], "kladionica": naj_m[1]} if naj_m[0] else None,

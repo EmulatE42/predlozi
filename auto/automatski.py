@@ -25,8 +25,10 @@ from datetime import datetime, timedelta
 
 # Lokalno vreme (Beograd). Kvote za igrače izlaze na dan utakmice, utakmice počinju 18:00-21:00,
 # a jutarnje pokretanje povuče rezultate od sinoć.
-TERMINI = ["09:00", "13:00", "16:30", "18:00", "19:15", "20:15"]
-BUDJENJE_PRE_MIN = 1          # Mac se budi minut pre termina
+TERMINI = [f"{h:02d}:00" for h in range(8, 18)]    # svaki sat 08:00-17:00
+# Mac se budi 15 s POSLE termina: launchd tada vidi propušten termin i odmah pokrene skriptu.
+# (Buđenje pre termina ne valja: tiho buđenje traje ~45 s, pa Mac zaspi pre nego što termin dođe.)
+BUDJENJE_POSLE_SEK = 15
 
 AUTO = os.path.dirname(os.path.abspath(__file__))
 KLADZA = os.path.dirname(AUTO)
@@ -122,7 +124,7 @@ def sledeci_termini(sati=48):
         dan = (sada + timedelta(days=d)).date()
         for t in TERMINI:
             hh, mm = map(int, t.split(":"))
-            b = datetime(dan.year, dan.month, dan.day, hh, mm) - timedelta(minutes=BUDJENJE_PRE_MIN)
+            b = datetime(dan.year, dan.month, dan.day, hh, mm) + timedelta(seconds=BUDJENJE_POSLE_SEK)
             if sada + timedelta(minutes=1) < b <= sada + timedelta(hours=sati):
                 out.append(b)
     return out

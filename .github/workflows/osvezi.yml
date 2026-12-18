@@ -1,0 +1,63 @@
+name: Osveži kvote
+
+on:
+  workflow_dispatch:            # pokreće ga Cloudflare Worker (dugme na stranici) ili ručno: Actions -> Run workflow
+  schedule:
+    - cron: "10 8-22/2 * * *"   # i samo od sebe na 2 sata (UTC), da bi praćenje predloga radilo
+  push:
+    branches: [main]
+    paths-ignore: ["podaci/**"]
+
+permissions:
+  contents: write               # da sačuva keš box score-ova i praćenje predloga
+  pages: write
+  id-token: write
+
+concurrency:
+  group: osvezi
+  cancel-in-progress: false
+
+jobs:
+  osvezi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Prikupi kvote i napravi stranicu
+        env:
+          FANTASY_TOKEN: ${{ secrets.FANTASY_TOKEN }}
+        run: python glavni.py
+
+      - name: Sačuvaj keš i praćenje u repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add podaci
+          if git diff --cached --quiet; then
+            echo "Nema novih podataka."
+          else
+            git commit -m "Podaci $(date -u '+%Y-%m-%d %H:%M') UTC"
+            git pull --rebase --autostash
+            git push
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Objavi na GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

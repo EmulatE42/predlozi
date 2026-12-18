@@ -8,14 +8,12 @@ rasporedom (odmor, putovanje), domaćim terenom i saigračima van sastava.
 ## Kako radi
 
 ```
-otvoriš stranicu ──► prikaže poslednje kvote + vreme prikupljanja
+tvoj Mac (srpska IP): python glavni.py ──► _site/ (stranica + data.json) + podaci/
         │
-        └─ ako su starije od 15 min ──► Cloudflare Worker ──► GitHub Actions (osvezi.yml)
-                                                                 │  python glavni.py
-                                                                 │  (kvote, model, data.json)
-           stranica na 15 s proverava data.json ◄── objava na GitHub Pages
-           i sama se osveži kad stignu nove kvote (~2-3 min)
+        └─ git push ──► GitHub Actions (osvezi.yml) ──► objava na GitHub Pages
 ```
+Kvote se skidaju **samo sa tvog Mac-a**: Meridian odbija servere van Srbije (403), pa ih GitHub ne može sam skinuti.
+Workflow samo objavljuje `_site/` koji je stigao push-om.
 
 `glavni.py` radi sledeće:
 1. **EuroLeague**: raspored i box score svake odigrane utakmice (keš u `podaci/box/`).
@@ -113,29 +111,18 @@ pred početak. Uračunati su i predlozi koji su kasnije nestali.
 
 ## Postavljanje na GitHub Pages
 
-1. Napravi novi repo (npr. `kladza`) i stavi sadržaj ovog foldera u njegov koren.
-2. Repo → **Settings → Pages → Source: GitHub Actions**.
-3. (opciono) **Settings → Secrets → Actions → `FANTASY_TOKEN`**: isti token kao za fantasy tabele (za povrede).
-4. **Actions → Osveži kvote → Run workflow**: prvo pokretanje pravi stranicu.
+1. Repo → **Settings → Pages → Source: GitHub Actions**.
+2. Na Mac-u: `.venv/bin/python glavni.py`, pa commit i push (`_site/` i `podaci/` idu u repo).
+3. Svaki push na `main` pokreće **Actions → Objavi stranicu**, koji objavi `_site/` (~30 s).
+   Ručno ponovno objavljivanje: Actions → Objavi stranicu → Run workflow.
 
-Workflow se pokreće i sam na svaka 2 sata (8-22h UTC), da praćenje predloga radi i bez otvaranja stranice.
-
-### Dugme „Osveži kvote” (Cloudflare Worker)
-
-Stranica ne sme da sadrži GitHub token, pa ga čuva mali besplatni Worker:
-
-1. Na GitHub-u: **Settings → Developer settings → Fine-grained tokens → Generate**.
-   Repo access: *samo ovaj repo*; Permissions: **Actions: Read and write**.
-2. Na [dash.cloudflare.com](https://dash.cloudflare.com): **Workers & Pages → Create → Worker**, nalepi `worker/worker.js`, Deploy.
-3. Worker → **Settings → Variables and Secrets**:
-   `GITHUB_TOKEN` (Secret), `REPO` = `korisnik/kladza`, `WORKFLOW` = `osvezi.yml`, `BRANCH` = `main`,
-   `ALLOWED_ORIGIN` = `https://korisnik.github.io`, `COOLDOWN_SEC` = `180`.
-4. U `web/config.js` upiši `WORKER_URL` (npr. `https://kladza.tvoje-ime.workers.dev`) i pushuj.
+Napomena: `_site/data.json` ima ~2.4 MB (u git-u ~250 KB po push-u), pa repo raste par MB nedeljno.
+Dugme „Osveži kvote” (Cloudflare Worker, `worker/`) više nema svrhu: workflow ne skida kvote.
 
 ## Poznata ograničenja (v1)
 
-- **GitHub Actions radi sa američkih servera.** Neka kladionica može da blokira takav saobraćaj
-  (na stranici će njen čip biti crven). Rešenje: workflow na tvom Mac-u (self-hosted runner).
+- **Meridian blokira servere van Srbije/Slovenije**, zato se kvote skidaju samo lokalno; stranica na GitHub-u
+  je stara koliko i poslednji push.
 - **Kvote za igrače se pojavljuju kasno**, obično na dan utakmice. Kad ih nema, tab *Projekcije* daje fer linije modela.
 - **Soccer**: parser je napisan po Merkurovom formatu (ista platforma), ali još nije proveren na pravoj
   EL ponudi. Proveri čip „Soccer” kad postave kvote za igrače.

@@ -1,5 +1,4 @@
 .venv/
-_site/
 __pycache__/
 *.pyc
 token.txt

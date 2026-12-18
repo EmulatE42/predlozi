@@ -1,56 +1,40 @@
-name: Osveži kvote
+name: Objavi stranicu
+
+# Kvote se NE skidaju ovde: Meridian odbija servere van Srbije (403).
+# Stranicu pravi tvoj Mac (python glavni.py) i šalje gotov _site/ u repo,
+# a ovaj posao ga samo objavi na GitHub Pages.
 
 on:
-  workflow_dispatch:            # pokreće ga Cloudflare Worker (dugme na stranici) ili ručno: Actions -> Run workflow
-  schedule:
-    - cron: "10 8-22/2 * * *"   # i samo od sebe na 2 sata (UTC), da bi praćenje predloga radilo
   push:
     branches: [main]
-    paths-ignore: ["podaci/**"]
+  workflow_dispatch:            # ručno ponovno objavljivanje: Actions -> Run workflow
 
 permissions:
-  contents: write               # da sačuva keš box score-ova i praćenje predloga
+  contents: read
   pages: write
   id-token: write
 
 concurrency:
-  group: osvezi
-  cancel-in-progress: false
+  group: objavi
+  cancel-in-progress: true      # ako stigne novi push, objavljuje se samo najnoviji
 
 jobs:
-  osvezi:
+  objavi:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - run: pip install -r requirements.txt
-
-      - name: Prikupi kvote i napravi stranicu
-        env:
-          FANTASY_TOKEN: ${{ secrets.FANTASY_TOKEN }}
-        run: python glavni.py
-
-      - name: Sačuvaj keš i praćenje u repo
+      - name: Proveri da postoji gotova stranica
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add podaci
-          if git diff --cached --quiet; then
-            echo "Nema novih podataka."
-          else
-            git commit -m "Podaci $(date -u '+%Y-%m-%d %H:%M') UTC"
-            git pull --rebase --autostash
-            git push
+          if [ ! -f _site/data.json ]; then
+            echo "::error::Nema _site/data.json u repou. Pokreni 'python glavni.py' na Mac-u i pošalji _site/ u repo."
+            exit 1
           fi
+          echo "Kvote prikupljene: $(grep -o '"kvote_prikupljene":"[^"]*"' _site/data.json)"
 
       - uses: actions/configure-pages@v5
 

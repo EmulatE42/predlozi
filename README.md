@@ -8,12 +8,12 @@ rasporedom (odmor, putovanje), domaćim terenom i saigračima van sastava.
 ## Kako radi
 
 ```
-tvoj Mac (srpska IP): python glavni.py ──► _site/ (stranica + data.json) + podaci/
-        │
-        └─ git push ──► GitHub Actions (osvezi.yml) ──► objava na GitHub Pages
+tvoj Mac (srpska IP, launchd + pmset buđenje): auto/automatski.py
+        │  python glavni.py ──► _site/ (stranica + data.json) + podaci/
+        └─ git push -f na granu `stranica` ──► GitHub Actions (osvezi.yml) ──► GitHub Pages
 ```
 Kvote se skidaju **samo sa tvog Mac-a**: Meridian odbija servere van Srbije (403), pa ih GitHub ne može sam skinuti.
-Workflow samo objavljuje `_site/` koji je stigao push-om.
+Workflow samo objavljuje stranicu koja je stigla push-om.
 
 `glavni.py` radi sledeće:
 1. **EuroLeague**: raspored i box score svake odigrane utakmice (keš u `podaci/box/`).
@@ -112,12 +112,22 @@ pred početak. Uračunati su i predlozi koji su kasnije nestali.
 ## Postavljanje na GitHub Pages
 
 1. Repo → **Settings → Pages → Source: GitHub Actions**.
-2. Na Mac-u: `.venv/bin/python glavni.py`, pa commit i push (`_site/` i `podaci/` idu u repo).
-3. Svaki push na `main` pokreće **Actions → Objavi stranicu**, koji objavi `_site/` (~30 s).
-   Ručno ponovno objavljivanje: Actions → Objavi stranicu → Run workflow.
+2. Repo → **Settings → Environments → github-pages → Deployment branches and tags → Add rule**: `stranica`.
+3. Na Mac-u: `.venv/bin/python auto/automatski.py` napravi stranicu i pošalje je na granu `stranica`
+   (uvek jedan commit, force push, pa repo ne raste). Push na tu granu pokreće **Objavi stranicu** (~30 s).
 
-Napomena: `_site/data.json` ima ~2.4 MB (u git-u ~250 KB po push-u), pa repo raste par MB nedeljno.
-Dugme „Osveži kvote” (Cloudflare Worker, `worker/`) više nema svrhu: workflow ne skida kvote.
+## Automatsko pokretanje (Mac se sam budi)
+
+```bash
+sudo sh auto/instaliraj.sh      # jednom; traži lozinku Mac-a
+sudo sh auto/ukloni.sh          # isključi sve
+```
+- `launchd` pokreće `auto/automatski.py` u terminima iz `TERMINI` (u tom fajlu; posle izmene ponovo `instaliraj.sh`).
+- Skripta posle svakog pokretanja zakaže buđenja Mac-a (`pmset`) za narednih 48 h. Dozvola u
+  `/etc/sudoers.d/kladza-pmset` važi samo za `pmset schedule wake`.
+- Svako pokretanje: čeka mrežu → `glavni.py` → `_site/` na granu `stranica`; jednom dnevno `podaci/` u `main`.
+- Radi kad je Mac zaklopljen ili uspavan (najsigurnije na punjaču), **ne** kad je ugašen.
+- Dnevnik: `auto/dnevnik.log`. Ručna proba bez git-a: `.venv/bin/python auto/automatski.py --proba`.
 
 ## Poznata ograničenja (v1)
 
@@ -145,6 +155,7 @@ Dugme „Osveži kvote” (Cloudflare Worker, `worker/`) više nema svrhu: workf
 | `model.py` | projekcije i verovatnoće |
 | `analiza.py` | spaja kvote, model i tržište u redove i preporuke |
 | `pracenje.py` | istorija predloga i ishodi |
+| `auto/` | automatsko pokretanje na Mac-u (launchd, buđenje, slanje na GitHub) |
 | `arhiva.py` | arhiva svih glavnih granica sa ishodom, kalibracija i kretanje kvote (CLV) |
 | `test_modela.py` | test modela na prošlim kolima, ablacija i podešavanje parametara |
 | `web/` | stranica (HTML/CSS/JS), `config.js` za URL Worker-a |

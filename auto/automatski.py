@@ -5,15 +5,20 @@ Automatsko pokretanje na Mac-u (i kad je zaklopljen):
   3. pošalje gotovu stranicu (_site/) na granu `stranica` -> GitHub je objavi na Pages
      (grana uvek ima samo 1 commit, pa repo ne raste)
   4. jednom dnevno sačuva podaci/ (praćenje, arhiva, keš) u granu main
-  5. zakaže sledeća buđenja Mac-a (pmset), za narednih 48 h
+  5. proveri da su zakazana buđenja Mac-a (pmset) za sve planirane termine
 
-Pokreće ga launchd (~/Library/LaunchAgents/rs.kladza.auto.plist) u terminima iz TERMINI.
+Termini se prave iz zvaničnog rasporeda EuroLeague (auto/raspored.json): za svaki dan sa utakmicom
+pokretanje u PRVI_SAT:00 i zatim svaki pun sat, sve dok ne počne prva utakmica tog dana.
+Pokreće ga launchd (~/Library/LaunchAgents/rs.kladza.auto.plist) samo u tim terminima.
 Ručno:
-    .venv/bin/python auto/automatski.py            # sve, kao automatski
-    .venv/bin/python auto/automatski.py --proba    # bez git-a (samo glavni.py i zakazivanje buđenja)
+    .venv/bin/python auto/automatski.py              # sve, kao automatski
+    .venv/bin/python auto/automatski.py --proba      # bez git-a (samo glavni.py i zakazivanje buđenja)
+    .venv/bin/python auto/automatski.py --planiraj   # samo napravi/ispiši raspored termina (5 kola)
+Novi raspored (posle 5 kola ili kad EuroLeague pomeri utakmice): sudo sh auto/instaliraj.sh
 Dnevnik: auto/dnevnik.log
 """
 import argparse
+import json
 import os
 import shutil
 import socket
@@ -21,11 +26,12 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
-# Lokalno vreme (Beograd). Kvote za igrače izlaze na dan utakmice, utakmice počinju 18:00-21:00,
-# a jutarnje pokretanje povuče rezultate od sinoć.
-TERMINI = [f"{h:02d}:00" for h in range(8, 18)]    # svaki sat 08:00-17:00
+# Lokalno vreme (Beograd). Kvote za igrače izlaze na dan utakmice.
+PRVI_SAT = 9                  # prvo pokretanje na dan utakmice
+BROJ_KOLA = 5                 # za koliko narednih kola se pravi raspored
+TOLERANCIJA_MIN = 50          # launchd pokretanje koje kasni (Mac spavao) važi još ovoliko minuta posle termina
 # Mac se budi 15 s POSLE termina: launchd tada vidi propušten termin i odmah pokrene skriptu.
 # (Buđenje pre termina ne valja: tiho buđenje traje ~45 s, pa Mac zaspi pre nego što termin dođe.)
 BUDJENJE_POSLE_SEK = 15
@@ -36,6 +42,7 @@ PYTHON = os.path.join(KLADZA, ".venv", "bin", "python")
 SITE = os.path.join(KLADZA, "_site")
 DNEVNIK = os.path.join(AUTO, "dnevnik.log")
 PECAT_PODACI = os.path.join(AUTO, ".podaci_poslati")
+RASPORED = os.path.join(AUTO, "raspored.json")
 GIT = "/usr/bin/git"
 PMSET = "/usr/bin/pmset"
 GRANA_STRANICE = "stranica"
@@ -117,24 +124,61 @@ def posalji_podatke():
     return "poslato"
 
 
-def sledeci_termini(sati=48):
-    sada = datetime.now()
-    out = []
-    for d in range(3):
-        dan = (sada + timedelta(days=d)).date()
-        for t in TERMINI:
-            hh, mm = map(int, t.split(":"))
-            b = datetime(dan.year, dan.month, dan.day, hh, mm) + timedelta(seconds=BUDJENJE_POSLE_SEK)
-            if sada + timedelta(minutes=1) < b <= sada + timedelta(hours=sati):
-                out.append(b)
-    return out
+def planiraj(broj_kola=BROJ_KOLA):
+    """Iz rasporeda EuroLeague napravi termine za naredna kola i sačuva ih u auto/raspored.json."""
+    sys.path.insert(0, KLADZA)
+    import euroleague as EL
+    utakmice, _ = EL.raspored()
+    sada = datetime.now(timezone.utc)
+    buduce = [g for g in utakmice if not g["played"] and datetime.fromisoformat(g["utc"].replace("Z", "+00:00")) > sada]
+    kola = sorted({g["round"] for g in buduce})[:broj_kola]
+    dani = {}                         # lokalni datum -> vreme prve utakmice
+    for g in buduce:
+        if g["round"] not in kola:
+            continue
+        t = datetime.fromisoformat(g["utc"].replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+        dani[t.date()] = min(dani.get(t.date(), t), t)
+    termini = []
+    for dan, prva in sorted(dani.items()):
+        t = datetime(dan.year, dan.month, dan.day, PRVI_SAT)
+        while t < prva:
+            if t > datetime.now():
+                termini.append(t.strftime("%Y-%m-%dT%H:%M"))
+            t += timedelta(hours=1)
+    plan = {"napravljeno": datetime.now().strftime("%Y-%m-%dT%H:%M"), "kola": kola,
+            "dani": {d.isoformat(): p.strftime("%H:%M") for d, p in sorted(dani.items())}, "termini": termini}
+    with open(RASPORED, "w", encoding="utf-8") as f:
+        json.dump(plan, f, ensure_ascii=False, indent=1)
+    return plan
+
+
+def ucitaj_plan():
+    if not os.path.exists(RASPORED):
+        return None
+    with open(RASPORED, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def termini_plana():
+    plan = ucitaj_plan()
+    return [datetime.fromisoformat(t) for t in (plan or {}).get("termini", [])]
+
+
+def u_terminu(sada=None):
+    """Da li je sada planirani termin (ili do TOLERANCIJA_MIN posle njega, ako je Mac spavao)."""
+    sada = sada or datetime.now()
+    return any(t <= sada <= t + timedelta(minutes=TOLERANCIJA_MIN) for t in termini_plana())
 
 
 def zakazi_budjenja():
-    """Zakaže buđenja za narednih 48 h (preskače ona koja već postoje). Traži sudo dozvolu iz instaliraj.sh."""
+    """Zakaže buđenje za svaki budući termin iz plana (preskače postojeća). Traži sudo dozvolu iz instaliraj.sh."""
     postojeca = sh([PMSET, "-g", "sched"], proveri=False).stdout
     nova, greska = 0, None
-    for b in sledeci_termini():
+    sada = datetime.now()
+    for t in termini_plana():
+        b = t + timedelta(seconds=BUDJENJE_POSLE_SEK)
+        if b <= sada + timedelta(minutes=1):
+            continue
         if b.strftime("%m/%d/%Y %H:%M:%S") in postojeca:
             continue
         r = sh(["/usr/bin/sudo", "-n", PMSET, "schedule", "wake", b.strftime("%m/%d/%y %H:%M:%S")], proveri=False)
@@ -145,13 +189,17 @@ def zakazi_budjenja():
     if greska:
         log(f"⚠️  buđenje nije zakazano ({greska}). Pokreni jednom: sudo sh auto/instaliraj.sh")
     else:
-        log(f"buđenja: {nova} novih zakazano za narednih 48 h")
+        ostalo = sum(1 for t in termini_plana() if t > sada)
+        log(f"buđenja: {nova} novih zakazano; ukupno {ostalo} budućih termina u planu")
+        if ostalo == 0:
+            log("⚠️  plan je potrošen - napravi novi: sudo sh auto/instaliraj.sh")
 
 
 def plist():
+    # launchd nema godinu u terminu, zato skripta sa --zakazano sama proveri da je termin iz plana
     termini = "".join(f"""
-    <dict><key>Hour</key><integer>{int(t.split(':')[0])}</integer><key>Minute</key><integer>{int(t.split(':')[1])}</integer></dict>"""
-                      for t in TERMINI)
+    <dict><key>Month</key><integer>{t.month}</integer><key>Day</key><integer>{t.day}</integer><key>Hour</key><integer>{t.hour}</integer><key>Minute</key><integer>{t.minute}</integer></dict>"""
+                      for t in termini_plana())
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -160,7 +208,7 @@ def plist():
   <key>ProgramArguments</key>
   <array>
     <string>/usr/bin/caffeinate</string><string>-is</string>
-    <string>{PYTHON}</string><string>{os.path.abspath(__file__)}</string>
+    <string>{PYTHON}</string><string>{os.path.abspath(__file__)}</string><string>--zakazano</string>
   </array>
   <key>WorkingDirectory</key><string>{KLADZA}</string>
   <!-- bez ovoga macOS "prigušuje" pozadinske zadatke: pauze između zahteva se razvuku ~8x -->
@@ -181,7 +229,22 @@ def main():
     ap.add_argument("--proba", action="store_true", help="bez git-a")
     ap.add_argument("--plist", action="store_true", help="ispiši launchd plist (koristi instaliraj.sh)")
     ap.add_argument("--zakazi", action="store_true", help="samo zakaži buđenja")
+    ap.add_argument("--planiraj", action="store_true", help="napravi raspored termina iz rasporeda EuroLeague")
+    ap.add_argument("--zakazano", action="store_true", help="(launchd) radi samo ako je sada termin iz plana")
     a = ap.parse_args()
+    if a.planiraj:
+        plan = planiraj()
+        print(f"Kola {plan['kola']}, {len(plan['termini'])} termina:")
+        po_danu = {}
+        for t in plan["termini"]:
+            po_danu.setdefault(t[:10], []).append(t[11:16])
+        for d, prva in plan["dani"].items():
+            sati = po_danu.get(d, [])
+            print(f"  {datetime.fromisoformat(d):%a %d.%m.}  prva utakmica {prva}  ->  "
+                  + (f"{sati[0]}-{sati[-1]} ({len(sati)} pokretanja)" if sati else "nema (prošlo)"))
+        return 0
+    if a.zakazano and not u_terminu():
+        return 0                      # launchd okinuo van plana (npr. isti datum sledeće godine)
     if a.plist:
         print(plist(), end="")
         return 0

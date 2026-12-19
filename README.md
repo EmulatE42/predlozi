@@ -122,9 +122,12 @@ pred početak. Uračunati su i predlozi koji su kasnije nestali.
 sudo sh auto/instaliraj.sh      # jednom; traži lozinku Mac-a
 sudo sh auto/ukloni.sh          # isključi sve
 ```
-- `launchd` pokreće `auto/automatski.py` u terminima iz `TERMINI` (u tom fajlu; posle izmene ponovo `instaliraj.sh`).
-- Skripta posle svakog pokretanja zakaže buđenja Mac-a (`pmset`) za narednih 48 h. Dozvola u
-  `/etc/sudoers.d/kladza-pmset` važi samo za `pmset schedule wake`.
+- Termini se prave iz zvaničnog rasporeda EuroLeague za naredna **5 kola** (`auto/raspored.json`): na svaki dan sa
+  utakmicom pokretanje u 9:00 i zatim svaki pun sat, dok ne počne prva utakmica tog dana (`PRVI_SAT`, `BROJ_KOLA`
+  u `auto/automatski.py`). Pregled: `.venv/bin/python auto/automatski.py --planiraj`.
+- `launchd` pokreće skriptu tačno tim danima i satima, a `pmset` budi Mac 15 s posle svakog termina.
+  Dozvola u `/etc/sudoers.d/kladza-pmset` važi samo za `pmset schedule wake`.
+- **Posle 5 kola** (ili kad EuroLeague pomeri utakmice) ponovo `sudo sh auto/instaliraj.sh` za novi raspored.
 - Svako pokretanje: čeka mrežu → `glavni.py` → `_site/` na granu `stranica`; jednom dnevno `podaci/` u `main`.
 - Radi kad je Mac zaklopljen ili uspavan (najsigurnije na punjaču), **ne** kad je ugašen.
 - Dnevnik: `auto/dnevnik.log`. Ručna proba bez git-a: `.venv/bin/python auto/automatski.py --proba`.

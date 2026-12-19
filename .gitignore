@@ -1,6 +1,7 @@
 .venv/
 _site/
 auto/dnevnik.log
+auto/raspored.json
 auto/launchd.log
 auto/.podaci_poslati
 __pycache__/

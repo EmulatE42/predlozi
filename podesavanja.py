@@ -82,7 +82,7 @@ SIRINA_RASPODELE = 1.4      # >1 = model je manje siguran (šira raspodela); pod
 # ------------------------------------------------------------------
 # Preporuke
 # ------------------------------------------------------------------
-TEZINA_MODELA = 0.3         # 18.12.2026 spušteno sa 0.6 (model ~12% ispod tržišta), proveriti sa --kvote; konačna verovatnoća = TEZINA_MODELA*model + (1-TEZINA_MODELA)*tržište
+TEZINA_MODELA = 0.4         # konačna verovatnoća = TEZINA_MODELA*model + (1-TEZINA_MODELA)*tržište; 18.12. 0.6->0.3 (model ~12% ispod tržišta), 19.12. ->0.4 (--kvote na 675 granica: najbolje 0.4-0.6)
 MIN_EV = 0.04               # minimalna očekivana dobit (4%) da bi bilo preporuke
 MAX_KVOTA = 4.0             # preko ove kvote nema preporuke (previše nesigurno)
 MAX_NESLAGANJE = 0.25       # nema preporuke kad se očekivanje modela i tržišta razlikuje više od 25%

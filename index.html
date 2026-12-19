@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evroliga · igrači više/manje</title>
+  <link rel="stylesheet" href="style.css?v=1797672829">
+</head>
+<body>
+  <header class="top">
+    <div class="naslov">
+      <h1>Evroliga <span>· igrači više/manje</span></h1>
+      <div class="vreme" id="vreme">Učitavam…</div>
+    </div>
+    <div class="akcije">
+      <button id="osvezi" class="dugme" hidden>Osveži kvote</button>
+      <div id="status" class="status" aria-live="polite"></div>
+    </div>
+  </header>
+
+  <section class="knjige" id="knjige"></section>
+
+  <nav class="tabovi" role="tablist">
+    <button role="tab" data-tab="predlozi" class="aktivan">Predlozi</button>
+    <button role="tab" data-tab="sve">Sve granice</button>
+    <button role="tab" data-tab="projekcije">Projekcije</button>
+    <button role="tab" data-tab="rezultati">Rezultati</button>
+    <button role="tab" data-tab="tiket">Tiket <span class="broj" id="tiket-broj"></span></button>
+  </nav>
+
+  <section class="filteri" id="filteri">
+    <select id="f-utakmica"><option value="">Sve utakmice</option></select>
+    <select id="f-stat"><option value="">Sve statistike</option></select>
+    <input id="f-trazi" type="search" placeholder="Igrač…">
+    <label class="ck" id="f-glavne-wrap"><input id="f-glavne" type="checkbox" checked> samo glavne granice</label>
+  </section>
+
+  <main id="sadrzaj"></main>
+
+  <footer>
+    <p>Model: očekivani minuti × učinak po minutu (forma, sezona, prošla sezona) × tempo, odbrana protivnika i DvP, domaći teren, odmor i saigrači van sastava, pomešano sa tržišnom procenom iz kvota bez marže. EV = očekivana dobit po uloženoj jedinici.
+      Ovo nisu garancije: klađenje uvek nosi rizik.</p>
+    <details id="neupareni"></details>
+  </footer>
+
+  <div id="tiket-traka" class="tiket-traka" hidden></div>
+
+  <script src="config.js?v=1797672829"></script>
+  <script src="app.js?v=1797672829"></script>
+</body>
+</html>

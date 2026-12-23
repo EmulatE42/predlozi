@@ -115,7 +115,7 @@
         <div class="brojke">
           <div><span>Model očekuje</span>${r.model.mu} (${r.model.minuti} min)</div>
           <div><span>Tržište očekuje</span>${r.trziste_mu ?? "–"}${r.neslaganje != null ? ` <span class="mala">(model ${r.neslaganje > 0 ? "+" : "−"}${Math.abs(Math.round(r.neslaganje * 100))}%)</span>` : ""}</div>
-          <div><span>P(više) model / tržište / konačno</span>${pct(r.model.vise)} / ${pct(r.trziste_vise)} / ${pct(r.konacno.vise)}</div>
+          <div><span>P(više) model / tržište / konačno</span>${pct(r.model.vise)}${r.model.vise_poravnato != null && Math.abs(r.model.vise_poravnato - r.model.vise) >= 0.005 ? ` <span class="mala">(poravnat sa tržištem ${pct(r.model.vise_poravnato)})</span>` : ""} / ${pct(r.trziste_vise)} / ${pct(r.konacno.vise)}</div>
           <div><span>Iznad granice</span>sezona ${p.sezona[0]}/${p.sezona[1]} · posl. 5: ${p.poslednjih5[0]}/${p.poslednjih5[1]} · protiv ${esc(r.opp)}: ${p.protiv[0]}/${p.protiv[1]}</div>
         </div>
         ${(r.odbijeno || []).includes("neslaganje") ? `<p class="mala">⚠ Nije predlog iako izgleda vredno: model i kladionice se previše razilaze, pa tržište verovatno zna nešto što model ne zna (uloga, povreda, novi igrač).</p>` : ""}
@@ -195,7 +195,7 @@
     const vredne = sEv.filter((r) => r.ev >= minEv);
     const pred = vredne.filter((r) => r.preporuka).length;
     const bez = N - sEv.length;
-    const raz = { kvota: 0, povreda: 0, malo_utakmica: 0, nema_trzista: 0, neslaganje: 0 };
+    const raz = { kvota: 0, povreda: 0, malo_utakmica: 0, nema_trzista: 0, neslaganje: 0, sporedna: 0 };
     vredne.filter((r) => !r.preporuka).forEach((r) => (r.odbijeno || []).forEach((x) => { if (x in raz) raz[x]++; }));
     const kladionice = Object.values(D.kladionice);
     const kvota = kladionice.reduce((a, k) => a + (k.broj || 0), 0);
@@ -206,12 +206,15 @@
       [raz.malo_utakmica, `jer igrač ima manje od ${ps.min_utakmica} odigrane utakmice`],
       [raz.nema_trzista, "jer nema procene kladionica (nijedna ne nudi obe strane za tog igrača)"],
       [raz.neslaganje, `jer se model i kladionice previše razilaze (više od ${Math.round((ps.max_neslaganje || 0.25) * 100)}% u očekivanju), pa tržište verovatno zna nešto što model ne zna`],
+      [raz.sporedna, "jer su sporedne granice (stepenice tipa 15+, jednostrana kvota sa velikom maržom)"],
     ].filter(([n]) => n).map(([n, t]) => `<b>${n}</b> ${t}`).join(" · ");
     const kart = (t, n, opis) => `<div class="kartica"><span>${t}</span><b>${n}</b><span>${opis}</span></div>`;
     return `<div class="sazetak">
       <p>Ovde su granice na kojima, po našoj proceni, kladionica plaća više nego što bi trebalo. Šansa za svaku stranu je
         ${Math.round(ps.tezina_modela * 100)}% procena modela i ${Math.round((1 - ps.tezina_modela) * 100)}% ono što
-        „misle" kladionice (iz njihovih kvota bez marže). Predlog je granica čija je <b>očekivana dobit bar ${minPct}%</b>.
+        „misle" kladionice (iz njihovih kvota bez marže)${ps.centriranje ? `; model se pre toga ${ps.centriranje >= 1 ? "potpuno" : "delimično"} poravna sa
+        tržištem po proseku (jer je inače sistematski niži), pa predlog zavisi od razlike među igračima, a ne od toga da li model generalno
+        očekuje manje` : ""}. Predlog je granica čija je <b>očekivana dobit bar ${minPct}%</b>.
         Klik na red otvara detalje, a <b>+</b> dodaje par na tiket.</p>
       <p class="mala">Prikupljeno ${kvota} kvota (${sa}), to je ${N} granica (igrač + statistika + granica)${filt ? ", prikaz je za izabrane filtere" : ""}.
         Jedna granica može imati kvote više kladionica i za obe strane.</p>

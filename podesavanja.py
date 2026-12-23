@@ -45,7 +45,8 @@ UTICAJ_NOVOG_IGRACA = 0.0   # novi saigrač iste pozicije -> veća težina utakm
 NOVI_IGRAC_UTAKMICA = 3     # novi saigrač = prvi nastup u poslednjih N utakmica tima
 NOVI_IGRAC_K = 2            # koliko brzo se prelazi na minute od njegovog dolaska
 MAX_MINUTA = 38
-UTICAJ_RASIPANJA_MINUTA = 1.5   # koliko rasipanje minuta širi raspodelu; test: NAJVEĆI dobitak od svih delova
+UTICAJ_RASIPANJA_MINUTA = 2.0   # koliko rasipanje minuta širi raspodelu; test: NAJVEĆI dobitak od svih delova
+#   23.12. 1.5 -> 2.0 uz MESAVINA_MINUTA (test: 1.5 -> 2.4433, 2.0 -> 2.4405)
 
 # --- 2. Učinak po minutu
 UCINAK_TEZINE = {"5": 0.2, "10": 0.2, "sezona": 0.6}   # poslednjih 5 / 10 / sezona (+ prošla sezona); test: pomaže
@@ -78,12 +79,26 @@ K_SA_BEZ = 1e9              # 1e9 = ne koristi stvarne utakmice "igrač bez saig
 # --- Raspodela
 SKUPLJANJE_DISPERZIJE = 16  # koliko "lažnih" utakmica lige se meša u rasipanje igrača
 SIRINA_RASPODELE = 1.4      # >1 = model je manje siguran (šira raspodela); podešava se testom
+MESAVINA_MINUTA = True      # raspodela = mešavina po neizvesnim minutima (manje nagnuta udesno od jedne NB)
+#   23.12.2026: stara NB je davala ~3-5 p.p. premalo za VIŠE na granicama oko proseka (igrači 15-22 min);
+#   test na kolima 8-19: log-skor 2.4525 -> 2.4405; na arhivi stvarnih granica log-loss modela 0.6813 -> 0.6788
 
 # ------------------------------------------------------------------
 # Preporuke
 # ------------------------------------------------------------------
 TEZINA_MODELA = 0.4         # konačna verovatnoća = TEZINA_MODELA*model + (1-TEZINA_MODELA)*tržište; 18.12. 0.6->0.3 (model ~12% ispod tržišta), 19.12. ->0.4 (--kvote na 675 granica: najbolje 0.4-0.6)
 MIN_EV = 0.04               # minimalna očekivana dobit (4%) da bi bilo preporuke
+CENTRIRANJE = 0.5           # koliko se model poravnava sa tržištem po proseku (0 = ne, 1 = potpuno)
+#   Model je u proseku niži od tržišta (P(više) ~8 p.p. niže), pa je skoro svaki predlog bio MANJE: to dobija
+#   kad je veče slabo po učinku (18.12.), a gubi u normalno veče (22.12.). Pre mešanja sa tržištem od modela
+#   se oduzme CENTRIRANJE × prosečna razlika model-tržište (u logit) na svim glavnim granicama ovog pokretanja,
+#   po statistici; ostaje razlika među igračima, gde je stvarna informacija modela.
+#   Arhiva 23.12. (11 utakmica): 0 -> 317 opklada +11% (22.12. -6%); 0.5 -> 164 opklade +26% (22.12. +3%).
+K_CENTRIRANJA_STAT = 30     # prosek po statistici se skuplja ka proseku svih statistika (broj granica)
+CENTAR_PRIOR = -0.35        # očekivana prosečna razlika (logit) kad je granica malo (arhiva 18-22.12.)
+K_CENTAR_PRIOR = 50         # ...sa težinom kao da ima ovoliko granica
+SAMO_GLAVNE = True          # predlog samo na glavnoj granici (dvostrana kvota), ne na stepenicama "15+, 20+"
+#   predlozi na sporednim granicama 18-22.12: 0-8 (kvote ~3.2, jednostrane, velika marža)
 MAX_KVOTA = 4.0             # preko ove kvote nema preporuke (previše nesigurno)
 MAX_NESLAGANJE = 0.25       # nema preporuke kad se očekivanje modela i tržišta razlikuje više od 25%
                             # (tržište verovatno zna nešto: uloga, povreda, novi igrač); računa se

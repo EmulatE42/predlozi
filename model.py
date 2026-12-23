@@ -30,7 +30,10 @@ KONTEKST
 
 RASPODELA
   - negativna binomna (poeni, skokovi, ...), normalna za PIR (može biti negativan)
-  - varijansa = rasipanje pri datim minutima × očekivanje + (učinak po minutu)² × varijansa minuta
+  - mešavina po minutima (MESAVINA_MINUTA): minuti su neizvesni (normalno oko očekivanih), a za svaki
+    ishod minuta učinak je negativna binomna. Ista varijansa kao ranije, ali manje "nagnuta" udesno, pa
+    P(više) na granicama oko proseka nije sistematski preniska (test 23.12.2026: log-skor 2.4525 -> 2.4405)
+  - bez mešavine: varijansa = rasipanje pri datim minutima × očekivanje + (učinak po minutu)² × varijansa minuta
 
 Sve konstante su u podesavanja.py.
 """
@@ -798,8 +801,40 @@ def projekcija(liga, pid, redovi, stat, ktx):
                 "faktori": faktori, "info": kt["info"]}
     mu = max(mu, 0.05)
     var = (phi * mu + rho * rho * var_min) * P.SIRINA_RASPODELE
-    return {"mu": mu, "var": max(var, mu * 1.0), "raspodela": "nb", "minuti": minuti, "n": pr["n"],
-            "faktori": faktori, "info": kt["info"]}
+    out = {"mu": mu, "var": max(var, mu * 1.0), "raspodela": "nb", "minuti": minuti, "n": pr["n"],
+           "faktori": faktori, "info": kt["info"]}
+    if P.MESAVINA_MINUTA and minuti > 0:
+        out["komp"] = _komponente(minuti, math.sqrt(var_min), phi * P.SIRINA_RASPODELE)
+        # ukupna varijansa mešavine (za prikaz i za tržišno očekivanje)
+        odnos = out["komp"][2]
+        out["var"] = max(sum(w * (mu * r * odnos + (mu * r) ** 2) for w, r in zip(*out["komp"][:2])) - mu * mu,
+                         mu * 1.0)
+    return out
+
+
+# Gauss-Hermite čvorovi (za N(0,1)): minuti = očekivani + sd × z
+_GH = [(-3.750439717725742, 0.000548268855972), (-2.366759410734541, 0.030757123967586),
+       (-1.154405394739968, 0.240123178605013), (0.0, 0.457142857142857),
+       (1.154405394739968, 0.240123178605013), (2.366759410734541, 0.030757123967586),
+       (3.750439717725742, 0.000548268855972)]
+
+
+def _komponente(minuti, sd_min, odnos):
+    """
+    Mešavina po minutima: (težine, relativna očekivanja, odnos varijansa/očekivanje).
+    Relativna očekivanja su normalizovana (prosek 1), pa se mešavina skalira samo preko proj["mu"]
+    (i tržišna projekcija dict(proj, mu=...) dobija isti oblik).
+    """
+    tez, rel = [], []
+    for z, w in _GH:
+        m = min(max(minuti + sd_min * z, 0.5), P.MAX_MINUTA + 2)
+        tez.append(w)
+        rel.append(m)
+    uk = sum(tez)
+    tez = [w / uk for w in tez]
+    sr = sum(w * m for w, m in zip(tez, rel))
+    rel = [m / sr for m in rel]
+    return tez, rel, max(odnos, 1.0)
 
 
 # ------------------------------------------------------------------
@@ -816,10 +851,22 @@ def _nb_pmf_lista(mu, var, do):
         return out
     r = mu * mu / (var - mu)
     p = r / (r + mu)
+    # P(0) = p^r, P(x+1) = P(x) * (x + r) / (x + 1) * (1 - p)
+    v = math.exp(r * math.log(p))
+    q = 1 - p
     for x in range(do + 1):
-        lg = math.lgamma(x + r) - math.lgamma(r) - math.lgamma(x + 1) + r * math.log(p) + x * math.log(1 - p)
-        out.append(math.exp(lg))
+        out.append(v)
+        v *= (x + r) / (x + 1) * q
     return out
+
+
+def _delovi_raspodele(proj):
+    """Komponente kao lista (težina, mu, var): jedna za običnu NB, više za mešavinu po minutima."""
+    k = proj.get("komp")
+    if not k:
+        return [(1.0, proj["mu"], proj["var"])]
+    tez, rel, odnos = k
+    return [(w, proj["mu"] * r, proj["mu"] * r * odnos) for w, r in zip(tez, rel)]
 
 
 def verovatnoce(proj, linija):
@@ -839,7 +886,10 @@ def verovatnoce(proj, linija):
     do = int(math.floor(linija))
     if do < 0:
         return 1.0, 0.0, 0.0
-    pmf = _nb_pmf_lista(proj["mu"], proj["var"], do)
+    pmf = [0.0] * (do + 1)
+    for w, mu, var in _delovi_raspodele(proj):
+        for i, x in enumerate(_nb_pmf_lista(mu, var, do)):
+            pmf[i] += w * x
     if ceo:
         p_manje = sum(pmf[:do])
         p_tacno = pmf[do]
@@ -854,7 +904,8 @@ def log_verovatnoca(proj, x):
         sd = math.sqrt(proj["var"])
         p = _norm_cdf((x + 0.5 - proj["mu"]) / sd) - _norm_cdf((x - 0.5 - proj["mu"]) / sd)
     else:
-        p = _nb_pmf_lista(proj["mu"], proj["var"], int(x))[int(x)] if x >= 0 else 0.0
+        p = sum(w * _nb_pmf_lista(mu, var, int(x))[int(x)] for w, mu, var in _delovi_raspodele(proj)) \
+            if x >= 0 else 0.0
     return math.log(max(p, 1e-12))
 
 

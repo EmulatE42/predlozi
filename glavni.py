@@ -111,7 +111,7 @@ def main():
         "kladionice": {k: {**v, "naziv": K.NAZIVI[k]} for k, v in status.items()},
         "statistike": P.STATISTIKE,
         "podesavanja": {"tezina_modela": P.TEZINA_MODELA, "min_ev": P.MIN_EV, "max_kvota": P.MAX_KVOTA,
-                        "max_neslaganje": P.MAX_NESLAGANJE,
+                        "max_neslaganje": P.MAX_NESLAGANJE, "centriranje": P.CENTRIRANJE,
                         "min_utakmica": P.MIN_UTAKMICA},
         "utakmice": [{"game": g["code"], "utc": g["utc"], "home": g["home"], "away": g["away"],
                       "round": g["round"]} for g in kolo],

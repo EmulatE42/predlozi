@@ -76,10 +76,16 @@ očekivanje = očekivani minuti × učinak po minutu × kontekst (tempo, protivn
 - pozicije igrača dolaze iz EuroLeague API-ja (`podaci/pozicije.json`), dvorane iz rasporeda
 
 **Raspodela i tržište**
-- negativna binomna (PIR: normalna); varijansa = rasipanje pri datim minutima + rasipanje minuta (`SIRINA_RASPODELE`)
+- mešavina po minutima (`MESAVINA_MINUTA`): minuti su neizvesni (normalno oko očekivanih, `UTICAJ_RASIPANJA_MINUTA`),
+  a za svaki ishod minuta učinak je negativna binomna (`SIRINA_RASPODELE`); PIR: normalna. Jedna NB sa istom varijansom
+  bila je previše nagnuta udesno i davala ~3-5 p.p. premalo za VIŠE oko proseka
 - **tržište**: iz dvostranih kvota (bez marže) računa se očekivanje koje „tržište veruje”. Njime se
   procenjuju i alternativne linije i stepenice (15+, 20+…)
-- **konačno** = `TEZINA_MODELA` × model + ostatak × tržište; preporuka ako je EV ≥ `MIN_EV`
+- **poravnanje** (`CENTRIRANJE`): model je u proseku niži od tržišta, pa bi skoro svaki predlog bio MANJE. Pre mešanja
+  se od modela oduzme pola prosečne razlike model-tržište (logit P(više), po statistici, na svim glavnim granicama tog
+  pokretanja); ostaje razlika među igračima
+- **konačno** = `TEZINA_MODELA` × poravnat model + ostatak × tržište; preporuka ako je EV ≥ `MIN_EV`, samo na glavnoj
+  (dvostranoj) granici (`SAMO_GLAVNE`), ne na stepenicama „15+”
 - u detaljima linije na stranici piše šta je model uzeo u obzir (minuti, ko fali, odmor, korekcije)
 
 ### Test i podešavanje
@@ -100,7 +106,7 @@ prvi i poslednji snimak pre početka (kvote, verovatnoća modela, tržišta i ko
 Što se češće pokreće pred utakmice, to su „poslednje” kvote bliže zatvaranju.
 
 ```bash
-.venv/bin/python test_modela.py --kvote      # TEZINA_MODELA (log-loss) i MIN_EV (simulirani ROI) na arhivi
+.venv/bin/python test_modela.py --kvote      # TEZINA_MODELA (log-loss), MIN_EV i CENTRIRANJE (simulirani ROI, po danima) na arhivi
 ```
 Ništa ne menja, samo ispisuje; upozorava kad je uzorak mali (ispod ~300 granica). Log-loss je pouzdaniji od ROI-a
 dok se ne skupi bar nekoliko stotina opklada. Odluku o promeni upiši ručno u `podesavanja.py`.
@@ -141,7 +147,8 @@ sudo sh auto/ukloni.sh          # isključi sve
   EL ponudi. Proveri čip „Soccer” kad postave kvote za igrače.
 - **Neslaganje sa tržištem:** kad se očekivanje modela i kladionica razlikuje više od `MAX_NESLAGANJE` (25%),
   granica nije predlog (u detaljima piše zašto). Model je u proseku ~12% ispod tržišta (18.12.2026, sve tri
-  kladionice), pa su predlozi skoro svi MANJE; da li je to prednost ili greška pokazaće arhiva (`--kvote`).
+  kladionice). 18.12. (slabo veče) predlozi MANJE su dobili, 22.12. (normalno veče) MANJE 40-40, a VIŠE 2-9, pa se
+  od 23.12. model delimično poravnava sa tržištem (`CENTRIRANJE`) i nema predloga na stepenicama (0-8 do tada).
 - Model zna za povrede saigrača samo iz Dunkest liste (treba `FANTASY_TOKEN`) i iz propuštenih utakmica.
   Ne zna za odluke trenera u poslednjem trenutku, pa velika razlika „model / tržište” često znači da tržište zna nešto što model ne zna.
 - Prvo pokretanje skida i prošlu sezonu (~400 box score-ova, desetak minuta). Keš je u `podaci/box_E2025/`.

@@ -1,6 +1,7 @@
 """
 Spaja sve: uparene kvote + model + povrede -> redovi za stranicu i preporuke.
 """
+import math
 from datetime import datetime, timedelta, timezone
 
 import model as M
@@ -161,38 +162,11 @@ def napravi_redove(uparene, utakmice, igraci, logovi, liga, povr):
             # tržišna verovatnoća VIŠE direktno sa ove granice (bez marže), prosek kladionica sa obe strane
             fer_ove = [(1 / b["par"][0]) / (1 / b["par"][0] + 1 / b["par"][1]) for b in knjige.values() if b["par"]]
             fer_vise = sum(fer_ove) / len(fer_ove) if fer_ove else None
-            tm = tt = None
+            tv = tm = tt = None
             if proj_trz:
                 tv, tm, tt = M.verovatnoce(proj_trz, linija)
-                w = P.TEZINA_MODELA
-                f_vise, f_manje, f_t = w * pv + (1 - w) * tv, w * pm + (1 - w) * tm, w * pt + (1 - w) * tt
-            else:
-                tv = None
-                f_vise, f_manje, f_t = pv, pm, pt
-
             naj_v = max(((b["vise"], k) for k, b in knjige.items() if b["vise"]), default=(None, None))
             naj_m = max(((b["manje"], k) for k, b in knjige.items() if b["manje"]), default=(None, None))
-            ev_v = f_vise * naj_v[0] + f_t - 1 if naj_v[0] else None
-            ev_m = f_manje * naj_m[0] + f_t - 1 if naj_m[0] else None
-
-            preporuka, ev, odbijeno = None, None, []
-            kandidati = [c for c in (("VIŠE", ev_v, naj_v), ("MANJE", ev_m, naj_m)) if c[1] is not None]
-            if kandidati:
-                strana, ev, naj = max(kandidati, key=lambda c: c[1])
-                if ev >= P.MIN_EV:
-                    # zašto granica sa dovoljnom vrednošću ipak nije predlog
-                    if naj[0] > P.MAX_KVOTA:
-                        odbijeno.append("kvota")
-                    if upitan:
-                        odbijeno.append("povreda")
-                    if proj["n"] < P.MIN_UTAKMICA:
-                        odbijeno.append("malo_utakmica")
-                    if proj_trz is None:
-                        odbijeno.append("nema_trzista")
-                    elif abs(neslaganje) > P.MAX_NESLAGANJE:
-                        odbijeno.append("neslaganje")
-                    if not odbijeno:
-                        preporuka = strana
 
             redovi.append({
                 "pid": pid, "igrac": igraci[pid]["ime"], "tim": tim, "opp": opp, "kuca": kuca,
@@ -207,12 +181,10 @@ def napravi_redove(uparene, utakmice, igraci, logovi, liga, povr):
                 "trziste_vise": round(tv, 4) if tv is not None else None,
                 "trziste_p": {"vise": round(tv, 4), "manje": round(tm, 4), "tacno": round(tt, 4)} if tv is not None else None,
                 "fer_vise": round(fer_vise, 4) if fer_vise is not None else None,
-                "konacno": {"vise": round(f_vise, 4), "manje": round(f_manje, 4)},
                 "najbolja_vise": {"kvota": naj_v[0], "kladionica": naj_v[1]} if naj_v[0] else None,
                 "najbolja_manje": {"kvota": naj_m[0], "kladionica": naj_m[1]} if naj_m[0] else None,
-                "ev_vise": round(ev_v, 4) if ev_v is not None else None,
-                "ev_manje": round(ev_m, 4) if ev_m is not None else None,
-                "preporuka": preporuka, "ev": round(ev, 4) if ev is not None else None, "odbijeno": odbijeno,
+                # za drugi prolaz (posle poravnanja sa tržištem), brišu se pre upisa
+                "_p": (pv, pm, pt, tv, tm, tt), "_upitan": upitan, "_n": proj["n"],
                 "pogodci": {"sezona": _pogodci(vred, linija), "poslednjih5": _pogodci(vred[-5:], linija),
                             "protiv": _pogodci([M.vrednost(r, stat) for r in igrane if r["opp"] == opp], linija)},
                 # koliko puta je bio ISPOD linije (za predlog MANJE; kod cele linije "tačno" nije ni jedno ni drugo)
@@ -221,8 +193,88 @@ def napravi_redove(uparene, utakmice, igraci, logovi, liga, povr):
                                "kolo": r["round"], "kuca": r["home"]} for r in igrane[-10:]],
                 "povreda": {"povredjen": bool(pov.get("povredjen")), "sansa": sansa} if pov else None,
             })
+
+    centar = centar_po_statistici(redovi)
+    for r in redovi:
+        _preporuka(r, centar.get(r["stat"], centar["_sve"]))
     redovi.sort(key=lambda r: (r["preporuka"] is None, -(r["ev"] or -9)))
     return redovi
+
+
+def _logit(p):
+    p = min(max(p, 1e-4), 1 - 1e-4)
+    return math.log(p / (1 - p))
+
+
+def _uslovno_vise(v, m):
+    """P(više | nije tačno na granici)."""
+    return v / (v + m) if v + m > 0 else 0.5
+
+
+def centar_po_statistici(redovi):
+    """
+    Prosečna razlika model - tržište (logit P(više), bez povraćaja) na glavnim granicama ovog pokretanja,
+    po statistici, skupljena ka proseku svih statistika, a on ka CENTAR_PRIOR kad je granica malo.
+    """
+    po_stat = {}
+    for r in redovi:
+        pv, pm, _, tv, tm, _ = r["_p"]
+        if r["glavna"] and tv is not None and pv + pm > 0 and tv + tm > 0:
+            d = _logit(_uslovno_vise(pv, pm)) - _logit(_uslovno_vise(tv, tm))
+            po_stat.setdefault(r["stat"], []).append(d)
+    sve = [d for v in po_stat.values() for d in v]
+    g = (sum(sve) + P.K_CENTAR_PRIOR * P.CENTAR_PRIOR) / (len(sve) + P.K_CENTAR_PRIOR)
+    out = {s: (sum(v) + P.K_CENTRIRANJA_STAT * g) / (len(v) + P.K_CENTRIRANJA_STAT) for s, v in po_stat.items()}
+    out["_sve"] = g
+    return out
+
+
+def _preporuka(r, centar):
+    """Drugi prolaz: poravnanje modela sa tržištem, konačna verovatnoća, EV i predlog."""
+    pv, pm, pt, tv, tm, tt = r.pop("_p")
+    upitan, n = r.pop("_upitan"), r.pop("_n")
+    pomak = P.CENTRIRANJE * centar if tv is not None else 0.0
+    if pomak and pv + pm > 0:
+        # pomeri P(više | nije tačno) u logit za -pomak, zadrži P(tačno)
+        u = 1 / (1 + math.exp(-(_logit(_uslovno_vise(pv, pm)) - pomak)))
+        pv, pm = u * (1 - pt), (1 - u) * (1 - pt)
+    r["model"]["vise_poravnato"] = round(pv, 4)
+    r["centar"] = round(pomak, 3)
+    if tv is not None:
+        w = P.TEZINA_MODELA
+        f_vise, f_manje, f_t = w * pv + (1 - w) * tv, w * pm + (1 - w) * tm, w * pt + (1 - w) * tt
+    else:
+        f_vise, f_manje, f_t = pv, pm, pt
+    naj_v, naj_m = r["najbolja_vise"], r["najbolja_manje"]
+    ev_v = f_vise * naj_v["kvota"] + f_t - 1 if naj_v else None
+    ev_m = f_manje * naj_m["kvota"] + f_t - 1 if naj_m else None
+
+    preporuka, ev, odbijeno = None, None, []
+    kandidati = [c for c in (("VIŠE", ev_v, naj_v), ("MANJE", ev_m, naj_m)) if c[1] is not None]
+    if kandidati:
+        strana, ev, naj = max(kandidati, key=lambda c: c[1])
+        if ev >= P.MIN_EV:
+            # zašto granica sa dovoljnom vrednošću ipak nije predlog
+            if naj["kvota"] > P.MAX_KVOTA:
+                odbijeno.append("kvota")
+            if upitan:
+                odbijeno.append("povreda")
+            if n < P.MIN_UTAKMICA:
+                odbijeno.append("malo_utakmica")
+            if tv is None:
+                odbijeno.append("nema_trzista")
+            elif abs(r["neslaganje"]) > P.MAX_NESLAGANJE:
+                odbijeno.append("neslaganje")
+            if P.SAMO_GLAVNE and not r["glavna"]:
+                odbijeno.append("sporedna")
+            if not odbijeno:
+                preporuka = strana
+    r.update({
+        "konacno": {"vise": round(f_vise, 4), "manje": round(f_manje, 4)},
+        "ev_vise": round(ev_v, 4) if ev_v is not None else None,
+        "ev_manje": round(ev_m, 4) if ev_m is not None else None,
+        "preporuka": preporuka, "ev": round(ev, 4) if ev is not None else None, "odbijeno": odbijeno,
+    })
 
 
 def projekcije(utakmice_kola, igraci, logovi, liga, povr):

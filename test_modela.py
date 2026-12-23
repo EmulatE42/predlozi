@@ -195,17 +195,44 @@ def kvote():
     if n < 300:
         print(f"⚠️  Mali uzorak ({n}) - rezultati su samo orijentacioni; za odluku treba bar ~300-500 granica.\n")
 
-    def nll(w):
-        tot, k = 0.0, 0
+    # poravnanje sa tržištem kao u analiza.centar_po_statistici: prosečna razlika model-tržište (logit)
+    # po danu utakmica i statistici (u pravom radu: po pokretanju)
+    def lgt(p):
+        p = min(max(p, 1e-4), 1 - 1e-4)
+        return math.log(p / (1 - p))
+
+    po_danu = {}
+    for e, z, iz in uzorak:
+        d = lgt(z["mod"][0] / max(z["mod"][0] + z["mod"][1], 1e-9)) - lgt(z["trz"][0] / max(z["trz"][0] + z["trz"][1], 1e-9))
+        po_danu.setdefault(e["utc"][:10], {}).setdefault(e["stat"], []).append(d)
+    centar = {}
+    for dan, ps in po_danu.items():
+        sve = [d for v in ps.values() for d in v]
+        g = (sum(sve) + P.K_CENTAR_PRIOR * P.CENTAR_PRIOR) / (len(sve) + P.K_CENTAR_PRIOR)
+        for st_, v in ps.items():
+            centar[(dan, st_)] = (sum(v) + P.K_CENTRIRANJA_STAT * g) / (len(v) + P.K_CENTRIRANJA_STAT)
+
+    def model_p(e, z, k):
+        """(P(više), P(manje), P(tačno)) modela, pomereno ka tržištu za k × centar."""
+        v, m, t = z["mod"]
+        if not k or v + m <= 0:
+            return v, m, t
+        u = 1 / (1 + math.exp(-(lgt(v / (v + m)) - k * centar[(e["utc"][:10], e["stat"])])))
+        return u * (1 - t), (1 - u) * (1 - t), t
+
+    def nll(w, k=None):
+        k = P.CENTRIRANJE if k is None else k
+        tot, kk = 0.0, 0
         for e, z, iz in uzorak:
             if iz == "T":
                 continue
-            pv = w * z["mod"][0] + (1 - w) * z["trz"][0]
-            pm = w * z["mod"][1] + (1 - w) * z["trz"][1]
+            mv, mm, _ = model_p(e, z, k)
+            pv = w * mv + (1 - w) * z["trz"][0]
+            pm = w * mm + (1 - w) * z["trz"][1]
             p = (pv if iz == "V" else pm) / max(pv + pm, 1e-9)
             tot -= math.log(min(max(p, 1e-6), 1 - 1e-6))
-            k += 1
-        return tot / k if k else float("nan")
+            kk += 1
+        return tot / kk if kk else float("nan")
 
     # samo kladionica: verovatnoća direktno iz kvota (bez marže)
     fer_nll = [-math.log(min(max(z["fer"] if iz == "V" else 1 - z["fer"], 1e-6), 1 - 1e-6))
@@ -220,14 +247,17 @@ def kvote():
         oznaka = "  <- trenutno" if abs(w - P.TEZINA_MODELA) < 1e-9 else ""
         print(f"   TEZINA_MODELA = {w:.1f}:  {r:.4f}{oznaka}")
     najw = min(rez)[1]
-    print(f"   najbolje: {najw:.1f}\n")
+    print(f"   najbolje: {najw:.1f}   (sa CENTRIRANJE = {P.CENTRIRANJE})\n")
 
-    def simulacija(w, prag):
+    def simulacija(w, prag, k=None):
+        k = P.CENTRIRANJE if k is None else k
         ulozeno, profit, pog = 0, 0.0, 0
+        dani = {}
         for e, z, iz in uzorak:
-            fv = w * z["mod"][0] + (1 - w) * z["trz"][0]
-            fm = w * z["mod"][1] + (1 - w) * z["trz"][1]
-            ft = w * z["mod"][2] + (1 - w) * z["trz"][2]
+            mv, mm, mt = model_p(e, z, k)
+            fv = w * mv + (1 - w) * z["trz"][0]
+            fm = w * mm + (1 - w) * z["trz"][1]
+            ft = w * mt + (1 - w) * z["trz"][2]
             kand = []
             if z["kv"]:
                 kand.append((fv * z["kv"] + ft - 1, z["kv"], "V"))
@@ -238,17 +268,24 @@ def kvote():
             ev, kv, strana = max(kand)
             if ev < prag or kv > P.MAX_KVOTA:
                 continue
+            if z.get("trz_mu") and abs(z["mu"] - z["trz_mu"]) / max(z["trz_mu"], P.NESLAGANJE_MIN_OSNOVA) > P.MAX_NESLAGANJE:
+                continue
             ulozeno += 1
+            dan = dani.setdefault(e["utc"][:10], [0, 0.0])
+            dan[0] += 1
             if iz == "T":
                 continue
             if iz == strana:
                 profit += kv - 1
                 pog += 1
+                dan[1] += kv - 1
             else:
                 profit -= 1
+                dan[1] -= 1
+        simulacija.dani = dani
         return ulozeno, pog, profit
 
-    print("2) MIN_EV - šta bi bilo da se igralo sve iznad praga (ulog 1, poslednja kvota pre početka;")
+    print("2) MIN_EV - šta bi bilo da se igralo sve iznad praga (ulog 1, poslednja kvota pre početka, uz MAX_NESLAGANJE;")
     print("   ne gleda povrede i MIN_UTAKMICA, pa je uzorak nešto širi od pravih predloga):")
     for w in sorted({P.TEZINA_MODELA, najw}):
         print(f"   TEZINA_MODELA = {w:.1f}")
@@ -259,6 +296,16 @@ def kvote():
             oznaka = "  <- trenutno" if abs(prag - P.MIN_EV) < 1e-9 and abs(w - P.TEZINA_MODELA) < 1e-9 else ""
             print(f"   {prag * 100:>7.0f}%{u:>9}{pog:>10}{pr:>+9.2f}{roi:>8}{oznaka}")
         print()
+    print(f"3) CENTRIRANJE - poravnanje modela sa tržištem (TEZINA_MODELA = {P.TEZINA_MODELA}, MIN_EV = {P.MIN_EV:.0%}):")
+    print(f"   {'CENTR.':>8}{'log-loss':>10}{'opklada':>9}{'profit':>9}{'ROI':>8}   po danima (opklada / profit)")
+    for k in (0.0, 0.25, 0.5, 0.75, 1.0):
+        u, pog, pr = simulacija(P.TEZINA_MODELA, P.MIN_EV, k)
+        roi = f"{pr / u * 100:+.1f}%" if u else "–"
+        dani = "  ".join(f"{d[5:]}: {x[0]}/{x[1]:+.1f}" for d, x in sorted(simulacija.dani.items()))
+        oznaka = "  <- trenutno" if abs(k - P.CENTRIRANJE) < 1e-9 else ""
+        print(f"   {k:>8.2f}{nll(P.TEZINA_MODELA, k):>10.4f}{u:>9}{pr:>+9.2f}{roi:>8}   {dani}{oznaka}")
+    print("   (log-loss na malom uzorku nagrađuje CENTRIRANJE = 0 ako su ta kola bila slaba po učinku;")
+    print("    gledaj da li je profit stabilan po danima, ne samo zbir)\n")
     print("Napomena: profit na par stotina opklada je pretežno sreća (±1 jedinica po opkladi);")
     print("log-loss u delu 1 je pouzdaniji pokazatelj od ROI-a dok se ne skupi veći uzorak.")
 

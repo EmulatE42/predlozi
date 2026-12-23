@@ -55,6 +55,7 @@ def _snimak(r, sada_iso):
         "trz": [r["trziste_p"]["vise"], r["trziste_p"]["manje"], r["trziste_p"]["tacno"]] if r.get("trziste_p") else None,
         "trz_mu": r["trziste_mu"],
         "kon": [r["konacno"]["vise"], r["konacno"]["manje"]],
+        "cen": r.get("centar"),   # pomak modela ka tržištu (logit), od 23.12.2026
         "ev": [r["ev_vise"], r["ev_manje"]],
         "pred": r["preporuka"],
     }

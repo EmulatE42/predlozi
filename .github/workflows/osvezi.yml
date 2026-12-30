@@ -1,0 +1,49 @@
+name: Objavi stranicu
+
+# Kvote se NE skidaju ovde: Meridian odbija servere van Srbije (403).
+# Stranicu pravi tvoj Mac (auto/automatski.py) i šalje gotov _site/ na granu `stranica`
+# (uvek jedan commit, force push), a ovaj posao ga samo objavi na GitHub Pages.
+
+on:
+  push:
+    branches: [stranica]
+  workflow_dispatch:            # ručno ponovno objavljivanje: Actions -> Run workflow
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: objavi
+  cancel-in-progress: true      # ako stigne novi push, objavljuje se samo najnoviji
+
+jobs:
+  objavi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: stranica
+
+      - name: Proveri da postoji gotova stranica
+        run: |
+          if [ ! -f data.json ]; then
+            echo "::error::Na grani 'stranica' nema data.json. Pokreni na Mac-u: .venv/bin/python auto/automatski.py"
+            exit 1
+          fi
+          echo "Kvote prikupljene: $(grep -o '"kvote_prikupljene":"[^"]*"' data.json)"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - name: Objavi na GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
